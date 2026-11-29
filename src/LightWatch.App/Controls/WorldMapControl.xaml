@@ -1,0 +1,77 @@
+<!-- File: Project-LightWatch-App/src/LightWatch.App/Controls/WorldMapControl.xaml -->
+<!-- Purpose: Natural Earth 1:110m Vishkar Hard Light holographic world map (1000x500) -->
+<!--          with multi-ring glowing datacenter pins, clean city labels, and flag hover card. -->
+<UserControl
+    x:Class="LightWatch.App.Controls.WorldMapControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Background="#90060C16" CornerRadius="8">
+        <!-- Responsive Aspect-Preserving Holographic Map -->
+        <Viewbox Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <Grid Width="1000" Height="500">
+                <!-- Genuine Natural Earth Vector Coastline SVG (2000x1000 crisp rasterization) -->
+                <Image
+                    x:Name="WorldMapSvgImage"
+                    Width="1000"
+                    Height="500"
+                    Stretch="UniformToFill"
+                    IsHitTestVisible="False" />
+
+                <!-- Interactive Datacenter Pin Layer -->
+                <Canvas x:Name="PinCanvas" Width="1000" Height="500" />
+            </Grid>
+        </Viewbox>
+
+        <!-- Bottom-Left Minimal Legend -->
+        <Border
+            HorizontalAlignment="Left"
+            VerticalAlignment="Bottom"
+            Margin="14"
+            Padding="14,9"
+            CornerRadius="8"
+            Background="#DC0B1320"
+            BorderBrush="#4428C8FF"
+            BorderThickness="1">
+            <StackPanel Orientation="Horizontal" Spacing="16">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Ellipse Width="10" Height="10" Fill="#22C55E" Stroke="#8086EFAC" StrokeThickness="1.5" />
+                    <TextBlock Text="Preferred" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Ellipse Width="10" Height="10" Fill="#EF4444" Stroke="#80FCA5A5" StrokeThickness="1.5" />
+                    <TextBlock Text="Blocked" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Ellipse Width="10" Height="10" Stroke="#D8E6F5" StrokeThickness="1.8" Fill="#300B1320" />
+                    <TextBlock Text="Default" FontSize="11" Foreground="{StaticResource LwCoolSteelBrush}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Bottom-Right Frosted Hover Card -->
+        <Border
+            x:Name="HoverInfoCard"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Margin="14"
+            Padding="14,10"
+            CornerRadius="10"
+            MinWidth="248"
+            Background="#EA0D1625"
+            BorderBrush="#9928C8FF"
+            BorderThickness="1.2"
+            Visibility="Collapsed">
+            <StackPanel Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border CornerRadius="3" Width="24" Height="17" Background="#20FFFFFF">
+                        <Image x:Name="HoverFlagImage" Stretch="UniformToFill" />
+                    </Border>
+                    <TextBlock x:Name="HoverTitleText" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                </StackPanel>
+                <TextBlock x:Name="HoverMetricsText" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwHardLightCyanBrush}" />
+                <TextBlock Text="Click: Toggle Preferred / Blocked  •  Double-Click: Reset" FontSize="11" Foreground="{StaticResource LwCoolSteelBrush}" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

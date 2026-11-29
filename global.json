@@ -1,0 +1,7 @@
+{
+  "_file": "Project-LightWatch-App/global.json",
+  "_description": "Opts .NET 10 SDK's dotnet test CLI into Microsoft.Testing.Platform (MTP) v2 for xUnit v3 4.x.",
+  "test": {
+    "runner": "Microsoft.Testing.Platform"
+  }
+}

@@ -1,0 +1,117 @@
+<!-- File: Project-LightWatch-App/src/LightWatch.App/Styles/LightWatchTheme.xaml -->
+<!-- Purpose: Phase 2.2 Mockup-Grade Domina / Vishkar Hard Light theme — frosted obsidian -->
+<!--          glass surfaces, gold-rimmed obsidian action buttons, electric cyan accents, -->
+<!--          and angular Overwatch HUD notification tokens. -->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Vishkar Executive / Hard Light Palette -->
+    <SolidColorBrush x:Key="LwHardLightCyanBrush" Color="#28C8FF" />
+    <SolidColorBrush x:Key="LwHardLightCyanGlowBrush" Color="#67E8F9" />
+    <SolidColorBrush x:Key="LwVishkarGoldBrush" Color="#D9B35F" />
+    <SolidColorBrush x:Key="LwCeramicWhiteBrush" Color="#F4F1EA" />
+    <SolidColorBrush x:Key="LwCoolSteelBrush" Color="#9FB0C7" />
+
+    <!-- Semantic Status Brushes -->
+    <SolidColorBrush x:Key="LwArmedGreenBrush" Color="#22C55E" />
+    <SolidColorBrush x:Key="LwPanicRedBrush" Color="#EF4444" />
+    <SolidColorBrush x:Key="LwWarnAmberBrush" Color="#F59E0B" />
+    <SolidColorBrush x:Key="LwMutedGrayBrush" Color="#94A3B8" />
+
+    <!-- Layered Translucent Obsidian Card Surface -->
+    <LinearGradientBrush x:Key="LwGlassCardBgBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#CC141D2E" Offset="0.0" />
+        <GradientStop Color="#BD0D1422" Offset="0.55" />
+        <GradientStop Color="#C9101929" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="LwGlassCardBorderBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#5228C8FF" Offset="0.0" />
+        <GradientStop Color="#2264748B" Offset="0.55" />
+        <GradientStop Color="#38D9B35F" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Frosted Obsidian Card Style -->
+    <Style x:Key="LwCardBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource LwGlassCardBgBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource LwGlassCardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="16" />
+    </Style>
+
+    <!-- Overwatch-Style Drop-Down HUD Card -->
+    <Style x:Key="LwOwNotificationCardStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="4,4,14,14" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="Padding" Value="20,14,20,16" />
+        <Setter Property="Background">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#F6142034" Offset="0.0" />
+                    <GradientStop Color="#F40B121F" Offset="1.0" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="BorderBrush" Value="#B828C8FF" />
+    </Style>
+
+    <!-- Compact Status Pill Badge -->
+    <Style x:Key="LwPillBadgeStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Vishkar Gold-Rimmed Frosted Obsidian Button (Mockup "Test Ping" style) -->
+    <Style x:Key="LwVishkarGoldButtonStyle" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource LwCeramicWhiteBrush}" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="BorderThickness" Value="1.2" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Background">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#CC262219" Offset="0.0" />
+                    <GradientStop Color="#D4141B29" Offset="0.6" />
+                    <GradientStop Color="#CC2A2316" Offset="1.0" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="BorderBrush">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#E6D9B35F" Offset="0.0" />
+                    <GradientStop Color="#88F5E1A4" Offset="0.5" />
+                    <GradientStop Color="#CCD9B35F" Offset="1.0" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Hard Light Cyan Primary Action Button -->
+    <Style x:Key="LwHardLightPrimaryButtonStyle" TargetType="Button">
+        <Setter Property="Background">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#38D3FF" Offset="0.0" />
+                    <GradientStop Color="#1BA6E8" Offset="1.0" />
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Foreground" Value="#07101A" />
+        <Setter Property="BorderBrush" Value="#B0D9B35F" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <!-- Section Header Typography -->
+    <Style x:Key="LwSectionHeaderStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="18" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource LwCeramicWhiteBrush}" />
+        <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+</ResourceDictionary>

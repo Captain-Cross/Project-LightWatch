@@ -1,0 +1,107 @@
+<!-- File: Project-LightWatch-App/src/LightWatch.App/Views/SquadPage.xaml -->
+<!-- Purpose: Squad Sync ("Share with teammate") UI for generating/importing LW1-... codes -->
+<!--          and lightwatch:// URIs, managing the 6-player squad roster, and Phase 3 -->
+<!--          zero-OAuth Discord bot code binding (/lw bind). -->
+<Page
+    x:Class="LightWatch.App.Views.SquadPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:squad="using:LightWatch.Core.Squad">
+
+    <ScrollViewer>
+        <StackPanel Spacing="14" Padding="0,0,8,0">
+
+            <!-- Share & Join Split Row -->
+            <Grid ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Leader: Share Current Blocklist -->
+                <Border Grid.Column="0" Style="{StaticResource LwCardBorderStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Share With Teammates (Leader)" Style="{StaticResource LwSectionHeaderStyle}" />
+                        <TextBlock Text="Creates a tamper-checked LW1 code matching your currently blocked datacenters so teammates block the exact same regions." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Generate Share Code" Click="OnGenerateShareCodeClick" Style="{StaticResource AccentButtonStyle}" CornerRadius="6" />
+                            <Button x:Name="CopyCodeButton" Content="Copy Code" Click="OnCopyCodeClick" IsEnabled="False" CornerRadius="6" />
+                            <Button x:Name="LeaveSquadButton" Content="Leave Squad" Click="OnLeaveSquadClick" IsEnabled="False" CornerRadius="6" />
+                        </StackPanel>
+
+                        <TextBox x:Name="GeneratedCodeBox" Header="Share Code (Paste in Discord / Party Chat)" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" PlaceholderText="Click 'Generate Share Code' to create a room..." />
+                        <TextBox x:Name="GeneratedUriBox" Header="Deep Link URI" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" PlaceholderText="lightwatch://sync/v1/..." />
+                    </StackPanel>
+                </Border>
+
+                <!-- Member: Import Teammate Code -->
+                <Border Grid.Column="1" Style="{StaticResource LwCardBorderStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Join a Teammate's Squad" Style="{StaticResource LwSectionHeaderStyle}" />
+                        <TextBlock Text="Paste a leader's LW1-... code or lightwatch:// URI to verify its checksum and automatically arm the exact same WFP blocklist." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+
+                        <TextBox x:Name="ImportCodeBox" Header="Leader Share Code or URI" PlaceholderText="LW1-eyJ2IjoxLC..." FontFamily="Cascadia Mono, Consolas" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Import &amp; Arm WFP" Click="OnImportShareCodeClick" Style="{StaticResource AccentButtonStyle}" CornerRadius="6" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="SquadActionFeedbackText" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Active 6-Player Squad Roster -->
+            <Border Style="{StaticResource LwCardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="RosterHeaderText" Grid.Column="0" Text="Active Squad Roster (0 / 6)" Style="{StaticResource LwSectionHeaderStyle}" />
+                        <Border Grid.Column="1" Style="{StaticResource LwPillBadgeStyle}" Background="#2638BDF8">
+                            <TextBlock x:Name="RelayTransportText" Text="RELAY: OFFLINE SYNC" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwHardLightCyanBrush}" />
+                        </Border>
+                    </Grid>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox x:Name="AddTeammateBox" Width="260" PlaceholderText="Confirmed teammate callsign..." />
+                        <Button Content="Add Teammate (Max 6)" Click="OnAddTeammateClick" CornerRadius="6" />
+                    </StackPanel>
+
+                    <ListView x:Name="SquadRosterListView" SelectionMode="None" MaxHeight="220">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="squad:SquadMember">
+                                <StackPanel Orientation="Horizontal" Spacing="12" Padding="4,6">
+                                    <TextBlock Text="{x:Bind Slot}" FontWeight="Bold" Width="24" />
+                                    <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" Width="200" />
+                                    <TextBlock Text="{x:Bind Role}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+            </Border>
+
+            <!-- Phase 3 Zero-OAuth Discord Bot Binding Card -->
+            <Border Style="{StaticResource LwCardBorderStyle}">
+                <StackPanel Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE8BD;" FontSize="16" Foreground="{StaticResource LwHardLightCyanBrush}" />
+                        <TextBlock Text="Discord Bot Link (Zero OAuth — Phase 3 Ready)" FontSize="16" FontWeight="SemiBold" />
+                    </StackPanel>
+                    <TextBlock Text="Run /lw bind in Discord to receive a single-use 5-minute code (LW-BIND-XXXX-XXXX). No Discord OAuth scopes or account email are ever requested." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox x:Name="DiscordBindCodeBox" Width="260" PlaceholderText="LW-BIND-XXXX-XXXX" FontFamily="Cascadia Mono, Consolas" />
+                        <Button Content="Redeem Bind Code" Click="OnRedeemDiscordBindClick" CornerRadius="6" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="DiscordBindStatusText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

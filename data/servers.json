@@ -1,0 +1,384 @@
+{
+  "_file": "Project-LightWatch/data/servers.json",
+  "_description": "Seed Overwatch datacenter database categorized by Datacenter Code -> Provider/ASN -> CIDR ranges, plus stable TCP probe anchors and crowdsourced reliability rankings.",
+  "schema_version": "1.0.0",
+  "db_version": "2026.11.23-seed",
+  "generated_utc": "2026-11-23T00:00:00Z",
+  "signature_algorithm": "Ed25519",
+  "datacenters": [
+    {
+      "code": "gsg1",
+      "display_name": "Singapore (SEA)",
+      "region_group": "Asia-Pacific",
+      "provider": "Google Cloud Platform",
+      "gcp_region": "asia-southeast1",
+      "asn": "AS15169",
+      "probe_endpoint": {
+        "host": "ec2.ap-southeast-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.1.128.0/17",
+        "34.87.0.0/16",
+        "34.101.0.0/16",
+        "34.124.128.0/17",
+        "34.126.64.0/18",
+        "34.142.128.0/17",
+        "34.143.128.0/17",
+        "35.185.176.0/20",
+        "35.186.144.0/20",
+        "35.187.224.0/19",
+        "35.197.128.0/19",
+        "35.198.192.0/18",
+        "35.240.128.0/17",
+        "35.247.128.0/18",
+        "137.221.112.0/24"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.9,
+      "notes": "Primary Southeast Asia cluster on GCP asia-southeast1.",
+      "country_code": "sg",
+      "map_x": 0.788,
+      "map_y": 0.576
+    },
+    {
+      "code": "gtk1",
+      "display_name": "Tokyo (Japan)",
+      "region_group": "Asia-Pacific",
+      "provider": "Google Cloud Platform",
+      "gcp_region": "asia-northeast1",
+      "asn": "AS15169",
+      "probe_endpoint": {
+        "host": "ec2.ap-northeast-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.84.0.0/16",
+        "34.85.0.0/17",
+        "34.146.0.0/16",
+        "35.187.192.0/19",
+        "35.189.128.0/19",
+        "35.194.96.0/19",
+        "35.200.0.0/17",
+        "35.221.64.0/18",
+        "35.243.64.0/18",
+        "136.110.109.0/24"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.9,
+      "notes": "Japan cluster on GCP asia-northeast1.",
+      "country_code": "jp",
+      "map_x": 0.896,
+      "map_y": 0.331
+    },
+    {
+      "code": "icn1",
+      "display_name": "Seoul (South Korea)",
+      "region_group": "Asia-Pacific",
+      "provider": "Blizzard Bare Metal",
+      "gcp_region": null,
+      "asn": "AS57976",
+      "probe_endpoint": {
+        "host": "ec2.ap-northeast-2.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.64.0.0/16",
+        "117.52.35.0/24",
+        "121.254.206.0/24",
+        "182.162.116.0/24",
+        "211.115.104.0/24"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.88,
+      "notes": "Korea cluster (Blizzard AS57976 + GCP asia-northeast3 spillover).",
+      "country_code": "kr",
+      "map_x": 0.853,
+      "map_y": 0.317
+    },
+    {
+      "code": "tpe1",
+      "display_name": "Taipei (Taiwan)",
+      "region_group": "Asia-Pacific",
+      "provider": "Blizzard Bare Metal",
+      "gcp_region": null,
+      "asn": "AS57976",
+      "probe_endpoint": {
+        "host": "ec2.ap-east-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.80.0.0/15",
+        "35.185.128.0/19",
+        "35.194.128.0/17",
+        "35.201.128.0/17",
+        "35.221.128.0/17",
+        "35.229.128.0/17",
+        "35.234.0.0/18",
+        "203.66.81.0/24"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.85,
+      "notes": "Taiwan cluster (AS57976 + GCP asia-east1).",
+      "country_code": "tw",
+      "map_x": 0.838,
+      "map_y": 0.407
+    },
+    {
+      "code": "syd2",
+      "display_name": "Sydney (Australia)",
+      "region_group": "Oceania",
+      "provider": "Blizzard Bare Metal / GCP",
+      "gcp_region": "australia-southeast1",
+      "asn": "AS57976",
+      "probe_endpoint": {
+        "host": "ec2.ap-southeast-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.87.192.0/18",
+        "34.116.64.0/18",
+        "34.129.0.0/16",
+        "35.189.0.0/18",
+        "35.197.160.0/19",
+        "35.201.0.0/18",
+        "35.244.64.0/18",
+        "103.4.114.0/24",
+        "103.4.115.0/24"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.88,
+      "notes": "Oceania cluster.",
+      "country_code": "au",
+      "map_x": 0.92,
+      "map_y": 0.828
+    },
+    {
+      "code": "mes1",
+      "display_name": "Bahrain (Middle East - AWS)",
+      "region_group": "Middle East",
+      "provider": "Amazon Web Services",
+      "gcp_region": null,
+      "asn": "AS16509",
+      "probe_endpoint": {
+        "host": "ec2.me-south-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "15.184.0.0/15",
+        "16.24.0.0/15",
+        "157.175.0.0/16"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.92,
+      "notes": "AWS me-south-1 Bahrain pool (currently OFFLINE due to 2026 regional infrastructure outage; retained for future restoration).",
+      "country_code": "bh",
+      "map_x": 0.666,
+      "map_y": 0.382
+    },
+    {
+      "code": "gmec2",
+      "display_name": "Dammam (Middle East - GCP)",
+      "region_group": "Middle East",
+      "provider": "Google Cloud Platform",
+      "gcp_region": "me-central2",
+      "asn": "AS15169",
+      "probe_endpoint": {
+        "host": "ec2.me-central-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.1.40.0/21",
+        "34.166.0.0/16",
+        "35.252.0.0/16"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.82,
+      "notes": "Saudi Arabia GCP me-central2 cluster; frequently adds spillover subnets—verified via telemetry.",
+      "country_code": "sa",
+      "map_x": 0.614,
+      "map_y": 0.422
+    },
+    {
+      "code": "ams1",
+      "display_name": "Amsterdam (Europe West)",
+      "region_group": "Europe",
+      "provider": "Blizzard Bare Metal / GCP",
+      "gcp_region": "europe-west4",
+      "asn": "AS57976",
+      "probe_endpoint": {
+        "host": "ec2.eu-west-2.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.90.0.0/15",
+        "34.141.128.0/17",
+        "35.204.0.0/16",
+        "137.221.78.0/24",
+        "185.60.112.0/22"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.93,
+      "notes": "Core EU West cluster (AS57976 + GCP europe-west4).",
+      "country_code": "nl",
+      "map_x": 0.498,
+      "map_y": 0.19
+    },
+    {
+      "code": "cdg1",
+      "display_name": "Paris (Europe West)",
+      "region_group": "Europe",
+      "provider": "Blizzard Bare Metal",
+      "gcp_region": null,
+      "asn": "AS57976",
+      "probe_endpoint": {
+        "host": "ec2.eu-west-3.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "185.60.114.0/24",
+        "185.60.115.0/24"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.89,
+      "notes": "Blizzard EU Paris bare-metal cluster.",
+      "country_code": "fr",
+      "map_x": 0.486,
+      "map_y": 0.256
+    },
+    {
+      "code": "gew2",
+      "display_name": "Frankfurt (Europe Central)",
+      "region_group": "Europe",
+      "provider": "Google Cloud Platform",
+      "gcp_region": "europe-west3",
+      "asn": "AS15169",
+      "probe_endpoint": {
+        "host": "ec2.eu-west-3.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.89.128.0/17",
+        "34.107.0.0/17",
+        "34.141.0.0/17",
+        "34.159.0.0/16",
+        "35.198.64.0/18",
+        "35.242.192.0/18",
+        "35.246.128.0/17"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.9,
+      "notes": "Germany GCP europe-west3 cluster.",
+      "country_code": "de",
+      "map_x": 0.542,
+      "map_y": 0.228
+    },
+    {
+      "code": "gen1",
+      "display_name": "Hamina (Europe North - Finland)",
+      "region_group": "Europe",
+      "provider": "Google Cloud Platform",
+      "gcp_region": "europe-north1",
+      "asn": "AS15169",
+      "probe_endpoint": {
+        "host": "ec2.eu-north-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.88.0.0/16",
+        "35.228.0.0/16"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.91,
+      "notes": "Northern Europe GCP europe-north1 cluster.",
+      "country_code": "fi",
+      "map_x": 0.576,
+      "map_y": 0.153
+    },
+    {
+      "code": "ord1",
+      "display_name": "Chicago (US Central)",
+      "region_group": "Americas",
+      "provider": "Blizzard Bare Metal",
+      "gcp_region": null,
+      "asn": "AS57976",
+      "probe_endpoint": {
+        "host": "ec2.us-east-2.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "24.105.30.0/24",
+        "24.105.62.0/24",
+        "137.221.105.0/24",
+        "137.221.106.0/24"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.94,
+      "notes": "US Central Blizzard bare-metal cluster.",
+      "country_code": "us",
+      "map_x": 0.257,
+      "map_y": 0.287
+    },
+    {
+      "code": "lax1",
+      "display_name": "Los Angeles (US West)",
+      "region_group": "Americas",
+      "provider": "Blizzard Bare Metal",
+      "gcp_region": null,
+      "asn": "AS57976",
+      "probe_endpoint": {
+        "host": "ec2.us-west-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "24.105.0.0/18",
+        "137.221.104.0/24"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.94,
+      "notes": "US West Blizzard bare-metal cluster.",
+      "country_code": "us",
+      "map_x": 0.172,
+      "map_y": 0.343
+    },
+    {
+      "code": "gbr1",
+      "display_name": "Sao Paulo (South America)",
+      "region_group": "Americas",
+      "provider": "Google Cloud Platform",
+      "gcp_region": "southamerica-east1",
+      "asn": "AS15169",
+      "probe_endpoint": {
+        "host": "ec2.sa-east-1.amazonaws.com",
+        "port": 443,
+        "protocol": "TCP"
+      },
+      "cidrs_v4": [
+        "34.95.128.0/17",
+        "34.151.192.0/18",
+        "35.198.0.0/18",
+        "35.199.64.0/18",
+        "35.247.192.0/18"
+      ],
+      "cidrs_v6": [],
+      "confidence_score": 0.9,
+      "notes": "South America GCP southamerica-east1 cluster.",
+      "country_code": "br",
+      "map_x": 0.371,
+      "map_y": 0.754
+    }
+  ]
+}

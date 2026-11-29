@@ -1,0 +1,158 @@
+<!-- File: Project-LightWatch-App/src/LightWatch.App/MainWindow.xaml -->
+<!-- Purpose: Phase 2.3 Domina / Vishkar Hard Light Windows 11 shell with embedded Logo #3, -->
+<!--          Startup Restore Rules visual chart banner, split Invite & Discord navigation, -->
+<!--          optional Console tab, Overwatch HUD notifications, and bottom PartyDockBar. -->
+<Window
+    x:Class="LightWatch.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:LightWatch.App.Controls"
+    Title="Project LightWatch">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Subtle Vishkar Hard Light Ambient Depth Wash over MicaAlt -->
+        <Border Grid.RowSpan="2" IsHitTestVisible="False">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#2212324A" Offset="0.0" />
+                    <GradientStop Color="#14090F1A" Offset="0.45" />
+                    <GradientStop Color="#1F122840" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
+
+        <!-- Custom Borderless Windows 11 Title Bar -->
+        <Grid
+            x:Name="AppTitleBar"
+            Grid.Row="0"
+            Padding="14,0,148,0"
+            Background="Transparent">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Image x:Name="TitleBarLogoImage" Width="22" Height="22" Stretch="Uniform" VerticalAlignment="Center" />
+                <TextBlock Text="Project LightWatch" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" VerticalAlignment="Center" />
+                <Border x:Name="WfpStateBadge" Style="{StaticResource LwPillBadgeStyle}" Background="#2694A3B8" BorderThickness="1" BorderBrush="#4094A3B8">
+                    <TextBlock x:Name="WfpStateText" Text="PASSIVE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwMutedGrayBrush}" />
+                </Border>
+                <Border x:Name="ActiveMatchBadge" Style="{StaticResource LwPillBadgeStyle}" Background="#2828C8FF" BorderThickness="1" BorderBrush="#8828C8FF" Visibility="Collapsed">
+                    <TextBlock x:Name="ActiveMatchText" Text="IN MATCH" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource LwHardLightCyanGlowBrush}" />
+                </Border>
+            </StackPanel>
+
+            <!-- Always-Reachable Panic & Reconnect Controls -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button
+                    x:Name="TopPanicButton"
+                    Click="OnPanicClick"
+                    Padding="12,5"
+                    CornerRadius="7"
+                    Background="#99121926"
+                    BorderBrush="#55EF4444"
+                    BorderThickness="1"
+                    ToolTipService.ToolTip="Reset all servers to Default immediately (RCtrl + RAlt + Left)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE7BA;" FontSize="13" Foreground="{StaticResource LwPanicRedBrush}" />
+                        <TextBlock Text="Panic Reset" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                    </StackPanel>
+                </Button>
+
+                <Button
+                    x:Name="TopReconnectButton"
+                    Click="OnReconnectClick"
+                    Padding="12,5"
+                    CornerRadius="7"
+                    Background="#99121926"
+                    BorderBrush="#5522C55E"
+                    BorderThickness="1"
+                    ToolTipService.ToolTip="Restore last active profile (RCtrl + RAlt + Right)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE72C;" FontSize="13" Foreground="{StaticResource LwArmedGreenBrush}" />
+                        <TextBlock Text="Reconnect" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Navigation Shell + Strictly In-App Overwatch Notifications -->
+        <Grid Grid.Row="1">
+            <NavigationView
+                x:Name="RootNavView"
+                PaneDisplayMode="Left"
+                IsBackButtonVisible="Collapsed"
+                IsSettingsVisible="False"
+                OpenPaneLength="200"
+                ItemInvoked="OnNavItemInvoked">
+
+                <NavigationView.MenuItems>
+                    <NavigationViewItem Content="Servers" Tag="Servers" IsSelected="True" ToolTipService.ToolTip="Click again to switch between List and Global Map view">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE774;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                    <NavigationViewItem Content="Matches" Tag="Matches">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE7FC;" />
+                        </NavigationViewItem.Icon>
+                        <NavigationViewItem.InfoBadge>
+                            <InfoBadge x:Name="DownvoteNavBadge" Visibility="Collapsed" />
+                        </NavigationViewItem.InfoBadge>
+                    </NavigationViewItem>
+                    <NavigationViewItem Content="Invite" Tag="Invite">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE716;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                    <NavigationViewItem Content="Discord" Tag="Discord">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE8BD;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                    <NavigationViewItem Content="Privacy" Tag="Privacy">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE72E;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                </NavigationView.MenuItems>
+
+                <NavigationView.FooterMenuItems>
+                    <NavigationViewItem x:Name="ConsoleNavItem" Content="Console" Tag="Console" Visibility="Collapsed" ToolTipService.ToolTip="Advanced Log Mode (live engine console)">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE756;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                    <NavigationViewItem Content="Settings" Tag="Settings">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE713;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                </NavigationView.FooterMenuItems>
+
+                <!-- Dedicated Startup Banner + Content + Bottom Party Dock Layout -->
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <controls:RestoreRulesBanner x:Name="StartupRestoreBanner" Grid.Row="0" />
+                    <Frame x:Name="ContentFrame" Grid.Row="1" Padding="20,8,20,14" />
+                    <controls:PartyDockBar x:Name="PartyDock" Grid.Row="2" />
+                </Grid>
+            </NavigationView>
+
+            <!-- Strictly In-App Overwatch-Style Top-Center Drop-Down Notifications -->
+            <controls:LwNotificationHost x:Name="NotificationHost" />
+        </Grid>
+    </Grid>
+</Window>

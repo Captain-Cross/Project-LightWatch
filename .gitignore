@@ -1,0 +1,22 @@
+# .NET / WinUI 3 build outputs
+[Bb]in/
+[Oo]bj/
+publish/
+*.user
+*.suo
+*.pdb
+*.cache
+.vs/
+
+
+config/
+exports/
+logs/
+data/local_history.json
+data/cloud_ranges_cache.json
+*.zip
+
+node_modules/
+.wrangler/
+.dev.vars
+.env

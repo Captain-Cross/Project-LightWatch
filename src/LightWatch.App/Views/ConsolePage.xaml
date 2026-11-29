@@ -1,0 +1,92 @@
+<!-- File: Project-LightWatch-App/src/LightWatch.App/Views/ConsolePage.xaml -->
+<!-- Purpose: Phase 2.3 Advanced Log Mode — Phase 1 PowerShell-style live diagnostic console -->
+<!--          displaying real-time WFP transactions, Cloud feed merges, Direct vs. Relayed -->
+<!--          matches, Equinix PTR hostnames, party timestamps, and CPU/RAM telemetry. -->
+<Page
+    x:Class="LightWatch.App.Views.ConsolePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:views="using:LightWatch.App.Views">
+
+    <Grid RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header & Live Engine Metrics Strip -->
+        <Border Grid.Row="0" Style="{StaticResource LwCardBorderStyle}">
+            <Grid RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <toolkit:WrapPanel Grid.Row="0" HorizontalSpacing="14" VerticalSpacing="8">
+                    <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock Text="Live Engine Console" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                        <TextBlock x:Name="TelemetrySummaryText" Text="WFP: PASSIVE • 0 filters • CPU Cap: 5% • RAM: —" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{StaticResource LwHardLightCyanBrush}" TextWrapping="WrapWholeWords" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ComboBox x:Name="CategoryFilterCombo" Width="130" SelectionChanged="OnFilterChanged">
+                            <ComboBoxItem Content="All" />
+                            <ComboBoxItem Content="Match" />
+                            <ComboBoxItem Content="Relay" />
+                            <ComboBoxItem Content="WFP" />
+                            <ComboBoxItem Content="Cloud" />
+                            <ComboBoxItem Content="Prober" />
+                            <ComboBoxItem Content="Party" />
+                            <ComboBoxItem Content="Resource" />
+                            <ComboBoxItem Content="Runtime" />
+                            <ComboBoxItem Content="Discovery" />
+                            <ComboBoxItem Content="Warning" />
+                        </ComboBox>
+
+                        <ToggleButton x:Name="PauseScrollToggle" Content="Pause Scroll" CornerRadius="6" />
+                        <Button Content="Trim RAM" Click="OnTrimRamClick" CornerRadius="6" />
+                        <Button Content="Copy Log" Click="OnCopyLogClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="12,6" />
+                        <Button Content="Clear" Click="OnClearLogClick" CornerRadius="6" />
+                    </StackPanel>
+                </toolkit:WrapPanel>
+
+                <TextBlock x:Name="CopyStatusText" Grid.Row="1" FontSize="11" Foreground="{StaticResource LwCoolSteelBrush}" Visibility="Collapsed" />
+            </Grid>
+        </Border>
+
+        <!-- Phase 1 PowerShell-Style Terminal Output Card -->
+        <Border
+            Grid.Row="1"
+            CornerRadius="12"
+            Padding="14"
+            Background="#EE070B12"
+            BorderBrush="#4028C8FF"
+            BorderThickness="1">
+
+            <ListView x:Name="LogListView" SelectionMode="None">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0,1" />
+                        <Setter Property="MinHeight" Value="22" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="views:ConsoleLineItem">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="66" />
+                                <ColumnDefinition Width="92" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{x:Bind TimeText}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="#64748B" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind CategoryTag}" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="Bold" Foreground="{x:Bind AccentBrush}" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind Message}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{x:Bind MessageBrush}" TextWrapping="WrapWholeWords" IsTextSelectionEnabled="True" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Border>
+    </Grid>
+</Page>

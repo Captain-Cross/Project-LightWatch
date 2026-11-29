@@ -1,0 +1,132 @@
+<!-- File: Project-LightWatch-App/src/LightWatch.App/Controls/LwNotificationHost.xaml -->
+<!-- Purpose: Overwatch-authentic strictly in-app top-center HUD notification card with -->
+<!--          angled Vishkar gold/cyan top chevron crest, italic uppercase HUD header, -->
+<!--          snappy 135ms drop+unfurl physics, big action buttons, and draining timer bar. -->
+<UserControl
+    x:Class="LightWatch.App.Controls.LwNotificationHost"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid
+        x:Name="OverlayRoot"
+        HorizontalAlignment="Center"
+        VerticalAlignment="Top"
+        Margin="16,4,16,0"
+        Visibility="Collapsed">
+
+        <Grid
+            x:Name="BannerContainer"
+            MinWidth="360"
+            MaxWidth="560"
+            RenderTransformOrigin="0.5,0.0">
+            <Grid.RenderTransform>
+                <CompositeTransform x:Name="BannerTransform" TranslateY="-90" ScaleX="0.96" ScaleY="0.92" />
+            </Grid.RenderTransform>
+
+            <!-- Main Angled Vishkar HUD Card -->
+            <Border
+                x:Name="BannerCard"
+                Style="{StaticResource LwOwNotificationCardStyle}"
+                Margin="0,4,0,0">
+
+                <StackPanel Spacing="10">
+                    <!-- Header Row -->
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border
+                            x:Name="IconBadge"
+                            Grid.Column="0"
+                            Width="30"
+                            Height="30"
+                            CornerRadius="6"
+                            Background="#2628C8FF"
+                            BorderBrush="#7028C8FF"
+                            BorderThickness="1">
+                            <FontIcon
+                                x:Name="TriggerIcon"
+                                Glyph="&#xE7BA;"
+                                FontSize="15"
+                                Foreground="{StaticResource LwHardLightCyanBrush}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock
+                                x:Name="TitleText"
+                                Text="NOTIFICATION"
+                                FontSize="15"
+                                FontWeight="ExtraBold"
+                                FontStyle="Italic"
+                                CharacterSpacing="60"
+                                Foreground="{StaticResource LwCeramicWhiteBrush}"
+                                TextWrapping="WrapWholeWords" />
+                            <TextBlock
+                                x:Name="SubtitleText"
+                                Text=""
+                                FontSize="12.5"
+                                Foreground="{StaticResource LwCoolSteelBrush}"
+                                TextWrapping="WrapWholeWords" />
+                        </StackPanel>
+
+                        <Button
+                            Grid.Column="2"
+                            Click="OnDismissClick"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="6,4"
+                            VerticalAlignment="Top"
+                            ToolTipService.ToolTip="Dismiss">
+                            <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{StaticResource LwCoolSteelBrush}" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Large Overwatch-Style Action Buttons (YES / NO or 1..4 Quick-Tag) -->
+                    <StackPanel
+                        x:Name="ActionButtonsPanel"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        Spacing="10"
+                        Visibility="Collapsed" />
+
+                    <!-- Draining Auto-Dismiss Hard Light Progress Bar -->
+                    <Grid x:Name="TimerTrack" Height="3" CornerRadius="2" Background="#22FFFFFF" Visibility="Collapsed">
+                        <Rectangle
+                            x:Name="TimerFillRect"
+                            Height="3"
+                            RadiusX="1.5"
+                            RadiusY="1.5"
+                            Fill="{StaticResource LwHardLightCyanBrush}"
+                            HorizontalAlignment="Stretch"
+                            RenderTransformOrigin="0,0.5">
+                            <Rectangle.RenderTransform>
+                                <ScaleTransform x:Name="TimerFillScale" ScaleX="1" />
+                            </Rectangle.RenderTransform>
+                        </Rectangle>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Top Center Overwatch-Style Gold/Cyan Trapezoid Crest -->
+            <Polygon
+                x:Name="TopChevronCrest"
+                Points="0,0 160,0 144,6 16,6"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                IsHitTestVisible="False">
+                <Polygon.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#D9B35F" Offset="0.0" />
+                        <GradientStop Color="#67E8F9" Offset="0.5" />
+                        <GradientStop Color="#D9B35F" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Polygon.Fill>
+            </Polygon>
+        </Grid>
+    </Grid>
+</UserControl>

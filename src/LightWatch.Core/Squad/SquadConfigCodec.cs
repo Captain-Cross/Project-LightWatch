@@ -1,7 +1,7 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Squad/SquadConfigCodec.cs
 // Purpose: Tamper-checked LW1-... / lightwatch://sync/v1/... squad invite codec (v1 + v2),
 //          6-player roster cap, Passcode & Live Animal Picture party locks (salted SHA-256),
-//          non-Discord public link opt-in flag, and Overwatch Party Predicted Server math.
+//          live Cloudflare PartyRoom roster sync, and Overwatch Party Predicted Server math.
 
 using System.Security.Cryptography;
 using System.Text;
@@ -76,8 +76,6 @@ public sealed class SquadConfigCodec
 {
     public const int MaxSquadSize = 6;
 
-    // 6 crisp, universally recognizable animals with direct Wikimedia Commons thumbnails
-    // (fetched live over HTTPS when opening the Animal Lock picker; emoji fallback if offline)
     public static readonly IReadOnlyList<AnimalLockOption> AnimalCatalog =
     [
         new("fox",   "Red Fox",       "https://upload.wikimedia.org/wikipedia/commons/thumb/1/16/Fox_-_British_Wildlife_Centre_%2817429406401%29.jpg/320px-Fox_-_British_Wildlife_Centre_%2817429406401%29.jpg", "🦊"),
@@ -94,7 +92,7 @@ public sealed class SquadConfigCodec
         [JsonPropertyName("r")] public string RoomId { get; set; } = string.Empty;
         [JsonPropertyName("db")] public string DbVersion { get; set; } = string.Empty;
         [JsonPropertyName("b")] public List<string> Blocked { get; set; } = new();
-        [JsonPropertyName("lm")] public int LockMode { get; set; } // 0=None, 1=Passcode, 2=AnimalPicture
+        [JsonPropertyName("lm")] public int LockMode { get; set; }
         [JsonPropertyName("ls")] public string? LockSalt { get; set; }
         [JsonPropertyName("lh")] public string? LockHash { get; set; }
         [JsonPropertyName("pub")] public bool AllowPublicLink { get; set; }
@@ -115,6 +113,21 @@ public sealed class SquadConfigCodec
     public IReadOnlyList<SquadMember> GetMembersSnapshot()
     {
         lock (_lock) { return _members.ToArray(); }
+    }
+
+    public void ApplyRemoteRoster(IReadOnlyList<SquadMember> remoteMembers, bool hasRuleMismatch)
+    {
+        lock (_lock)
+        {
+            if (!IsActive || remoteMembers.Count == 0) return;
+
+            _members.Clear();
+            foreach (SquadMember m in remoteMembers.Take(MaxSquadSize))
+            {
+                _members.Add(m);
+            }
+            HasRuleMismatchWarning = hasRuleMismatch;
+        }
     }
 
     public SquadShareResult CreateShareCode(

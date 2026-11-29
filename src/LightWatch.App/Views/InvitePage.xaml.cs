@@ -1,7 +1,6 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Views/InvitePage.xaml.cs
-// Purpose: Phase 2.3 Pass 3 InvitePage code-behind — manages Identity Preview (Discord vs
-//          Base username/color), non-Discord public link opt-in, Passcode & Live Animal
-//          Picture party locks, and persists all party sessions to LocalHistoryService.
+// Purpose: InvitePage code-behind — manages Identity Preview, Passcode & Animal Picture
+//          party locks, and live Cloudflare PartyRoom WebSocket connect/disconnect.
 
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -265,6 +264,7 @@ public sealed partial class InvitePage : Page
             leaderAvatarUrl: id.AvatarUrl,
             leaderPings: App.Runtime.GetLocalPingSnapshot());
 
+        _ = App.Runtime.ConnectLivePartyAsync(share.RoomId, isLeader: true);
         RecordTeamUpSession(share.RoomId);
 
         string lockSummary = lockMode switch
@@ -274,7 +274,7 @@ public sealed partial class InvitePage : Page
             _ => string.Empty
         };
 
-        App.Runtime.NotifyPartyActivity("PARTY CREATED", $"Room {share.RoomId} ready ({effectiveBlocks.Count} server rule(s){lockSummary}).");
+        App.Runtime.NotifyPartyActivity("PARTY CREATED", $"Room {share.RoomId} live on Cloudflare Relay ({effectiveBlocks.Count} server rule(s){lockSummary}).");
         InviteFeedbackText.Text = $"Party {share.RoomId} is live{lockSummary} — share the code above with your teammates.";
         RefreshUi();
     }
@@ -292,6 +292,7 @@ public sealed partial class InvitePage : Page
     private void OnLeavePartyClick(object sender, RoutedEventArgs e)
     {
         App.Runtime.SquadCodec.LeaveSquad();
+        _ = App.Runtime.DisconnectLivePartyAsync();
         App.Runtime.NotifyPartyActivity("LEFT PARTY", "Returned to solo play.");
         InviteFeedbackText.Text = "Left party.";
         RefreshUi();
@@ -328,10 +329,12 @@ public sealed partial class InvitePage : Page
                 App.Runtime.Settings.ServerStates[code] = ServerSelectionState.Blocked;
             }
             App.Runtime.SaveSettings();
-            App.Runtime.ArmBlockedDatacenters(res.BlockedCodes);
+            App.Runtime.ArmBlockedDatacenters(res.BlockedCodes, broadcastToParty: false);
 
+            _ = App.Runtime.ConnectLivePartyAsync(res.RoomId, isLeader: false);
             RecordTeamUpSession(res.RoomId);
-            App.Runtime.NotifyPartyActivity("JOINED PARTY", $"Synced server rules for Room {res.RoomId}.");
+
+            App.Runtime.NotifyPartyActivity("JOINED PARTY", $"Connected to live Room {res.RoomId} ({res.BlockedCodes.Count} server rule(s) synced).");
             InviteFeedbackText.Text = $"Joined Room {res.RoomId} — synced {res.BlockedCodes.Count} server rule(s).";
 
             JoinCodeBox.Text = string.Empty;

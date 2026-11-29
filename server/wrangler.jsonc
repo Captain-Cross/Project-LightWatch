@@ -1,0 +1,23 @@
+// File: Project-LightWatch-App/server/wrangler.jsonc
+// Purpose: Cloudflare Workers Free Plan config for the unified LightWatch Party Relay
+//          (WebSocket Hibernation SQLite Durable Object) and LightWatch-Beta Discord Bot.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lightwatch-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PARTY_ROOM",
+        "class_name": "PartyRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["PartyRoom"]
+    }
+  ]
+}

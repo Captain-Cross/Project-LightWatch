@@ -1,6 +1,6 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Views/DiscordPage.xaml.cs
-// Purpose: DiscordPage code-behind — handles /lw bind redemption and displays indefinite
-//          client-only Team-Up History from LocalHistoryService.
+// Purpose: DiscordPage code-behind — redeems live /lw bind codes via Cloudflare Worker
+//          (/api/bind/redeem) and displays indefinite client-only Team-Up History.
 
 using System.Collections.ObjectModel;
 using LightWatch.Core.Models;
@@ -35,11 +35,14 @@ public sealed partial class DiscordPage : Page
     private async void OnRedeemBindCodeClick(object sender, RoutedEventArgs e)
     {
         string code = BindCodeBox.Text.Trim();
-        DiscordBindResult res = await App.Runtime.SquadRelay.RedeemDiscordBindCodeAsync(code);
+        BindFeedbackText.Text = "Verifying bind code with LightWatch Relay...";
+
+        LiveDiscordBindResult res = await App.Runtime.LiveRelay.RedeemDiscordBindCodeAsync(code);
 
         if (res.Bound && !string.IsNullOrWhiteSpace(res.Callsign))
         {
             App.Runtime.Settings.DiscordCallsign = res.Callsign;
+            App.Runtime.Settings.DiscordAvatarUrl = res.AvatarUrl;
             App.Runtime.SaveSettings();
             BindCodeBox.Text = string.Empty;
         }

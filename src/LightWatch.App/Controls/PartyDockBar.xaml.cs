@@ -1,6 +1,6 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Controls/PartyDockBar.xaml.cs
-// Purpose: Updates the Overwatch-style bottom PartyDockBar with color-coded member rings,
-//          lock status badge, and live Overwatch Party Predicted Match Server math.
+// Purpose: Updates the Overwatch-style bottom PartyDockBar with live Cloudflare roster
+//          members, color-coded rings, lock status badge, and Predicted Match Server math.
 
 using System.Collections.ObjectModel;
 using LightWatch.Core.Models;
@@ -75,7 +75,6 @@ public sealed partial class PartyDockBar : UserControl
         PartyBadgeHeader.Text = lockTag;
         PartyCountText.Text = $"{members.Count} / {SquadConfigCodec.MaxSquadSize}";
 
-        // Compute Overwatch Party Predicted Server from group ping vectors & active blocks
         List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(
             App.Runtime.Database, App.Runtime.Settings.ServerStates);
 
@@ -95,6 +94,7 @@ public sealed partial class PartyDockBar : UserControl
     private void OnLeavePartyClick(object sender, RoutedEventArgs e)
     {
         App.Runtime.SquadCodec.LeaveSquad();
+        _ = App.Runtime.DisconnectLivePartyAsync();
         App.Runtime.NotifyPartyActivity("LEFT PARTY", "Returned to solo play.");
     }
 

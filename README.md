@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/assets/banner-hero.png" alt="Project LightWatch" width="100%" />
+<img src="docs/assets/banner-hero.png" alt="Project LightWatch" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/Captain-Cross/Project-LightWatch/releases"><img src="https://img.shields.io/github/v/release/Captain-Cross/Project-LightWatch?include_prereleases&style=for-the-badge&color=28C8FF&label=Latest%20Beta" alt="Latest Beta Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-D9B35F?style=for-the-badge" alt="GPL-3.0 License" /></a>
-  <img src="https://img.shields.io/badge/Platform-Windows%2011%20x64-0A111D?style=for-the-badge" alt="Windows 11 x64" />
+<a href="https://github.com/Captain-Cross/Project-LightWatch/releases"><img src="https://img.shields.io/github/v/release/Captain-Cross/Project-LightWatch?include_prereleases&style=for-the-badge&color=28C8FF&label=Latest%20Beta" alt="Latest Beta Release" /></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-D9B35F?style=for-the-badge" alt="GPL-3.0 License" /></a>
+<img src="https://img.shields.io/badge/Platform-Windows%2011%20x64-0A111D?style=for-the-badge" alt="Windows 11 x64" />
 </p>
 
 > **Anti-Cheat Safety Proof:**

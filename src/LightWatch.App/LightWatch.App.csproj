@@ -1,6 +1,6 @@
 <!-- File: Project-LightWatch-App/src/LightWatch.App/LightWatch.App.csproj -->
 <!-- Purpose: WinUI 3 (Windows App SDK 2.7.0) desktop application targeting Windows 11 x64 -->
-<!--          with embedded Logo #3 icon, Natural Earth vector map, SVG flags & WAV cues. -->
+<!--          pinning WindowsAppSDK 2.7.0 while excluding unused AI/ML/Search/Widgets assets. -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -27,17 +27,25 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Pin top-level 2.7.0 so CommunityToolkit cannot pull legacy WindowsAppSDK 1.6 -->
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.2.*" />
+
+    <!-- Override unused transitive AI/ONNX/DirectML/Search/Widgets packages cleanly in deps.json -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.AI" Version="2.7.0" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.ML" Version="2.7.0" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.5.96" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Search" Version="2.7.0" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" Version="2.7.0" ExcludeAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\LightWatch.Core\LightWatch.Core.csproj" />
   </ItemGroup>
 
-  <!-- Share servers.json and bundle Logo #3, Natural Earth vector map, SVG flags & WAV cues -->
+  <!-- Bundle servers.json, brand icons, Natural Earth map, SVG flags & WAV cues -->
   <ItemGroup>
     <Content Include="..\..\data\servers.json" Link="data\servers.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

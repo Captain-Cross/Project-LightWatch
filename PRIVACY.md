@@ -38,4 +38,3 @@ If you choose to inspect and submit an anonymous server/routing report from the 
 ## 6. Contact & Data Requests
 
 Because Project LightWatch stores zero personal accounts or persistent user records on any server, uninstalling the app or unlinking Discord inside the **Discord** tab immediately removes all local data. For privacy questions, open an issue at `https://github.com/Captain-Cross/Project-LightWatch/issues` or email `CaptainCrossHere@gmail.com`.
-

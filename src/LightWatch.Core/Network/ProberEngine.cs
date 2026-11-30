@@ -1,9 +1,11 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Network/ProberEngine.cs
-// Purpose: Async parallel 20-sample TCP/SYN-ACK latency, jitter, and packet-loss prober
-//          against regional datacenter anchors, degraded-server flagger, approximate region
-//          & matchmaker lock-on estimator, and local-only structured TTL traceroute collector.
+// Purpose: Progressive location-aware TCP/SYN-ACK latency, jitter, and packet-loss prober
+//          that estimates the user's region offline (zero IP geolocation servers), probes the
+//          closest servers first in waves, streams live per-server results via callback, and
+//          collects local-only structured TTL traceroutes.
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -20,7 +22,6 @@ public sealed record LatencySweepReport(
 
 public sealed class ProberEngine
 {
-    // Local-only raw traceroute cache; NEVER uploaded directly without PrivacySanitizer
     private readonly Dictionary<string, RawTracerouteRecord> _localTraceCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _cacheLock = new();
 
@@ -33,17 +34,149 @@ public sealed class ProberEngine
     }
 
     /// <summary>
-    /// Probes every datacenter anchor concurrently (bounded by maxParallel).
-    /// Temporarily lifts Windows 11 EcoQoS during the sweep so Stopwatch RTT measurements
-    /// are not skewed by efficiency-core throttling, then restores EcoQoS in finally.
+    /// Orders datacenters into progressive waves starting with the closest region inferred
+    /// strictly offline from Windows Regional Settings + local UTC offset.
     /// </summary>
+    public static List<List<DatacenterEntry>> BuildProgressiveWaves(ServerDatabase serverDb)
+    {
+        List<DatacenterEntry> eligible = serverDb.Datacenters
+            .Where(d => d.ProbeEndpoint != null && !string.IsNullOrWhiteSpace(d.ProbeEndpoint.Host))
+            .ToList();
+
+        string country = string.Empty;
+        try { country = RegionInfo.CurrentRegion.TwoLetterISORegionName.ToUpperInvariant(); } catch { }
+        double utcHours = TimeZoneInfo.Local.BaseUtcOffset.TotalHours;
+
+        string[][] waveOrder = SelectWaveOrder(country, utcHours);
+
+        var byCode = eligible.ToDictionary(d => d.Code, StringComparer.OrdinalIgnoreCase);
+        var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var waves = new List<List<DatacenterEntry>>();
+
+        foreach (string[] waveCodes in waveOrder)
+        {
+            var wave = new List<DatacenterEntry>();
+            foreach (string code in waveCodes)
+            {
+                if (byCode.TryGetValue(code, out DatacenterEntry? dc) && assigned.Add(dc.Code))
+                {
+                    wave.Add(dc);
+                }
+            }
+            if (wave.Count > 0) waves.Add(wave);
+        }
+
+        // Append any future/unlisted datacenters to the final wave so nothing is ever skipped
+        List<DatacenterEntry> leftovers = eligible.Where(d => !assigned.Contains(d.Code)).ToList();
+        if (leftovers.Count > 0) waves.Add(leftovers);
+
+        return waves;
+    }
+
+    private static string[][] SelectWaveOrder(string country, double utcHours)
+    {
+        // South Asia (India, Pakistan, Bangladesh, Sri Lanka, Nepal)
+        if (country is "IN" or "PK" or "BD" or "LK" or "NP" || (utcHours >= 5.0 && utcHours <= 6.5))
+        {
+            return
+            [
+                ["gsg1", "gmec2", "mes1"],
+                ["tpe1", "icn1", "gtk1"],
+                ["syd2", "gew2", "ams1", "cdg1", "gen1"],
+                ["ord1", "lax1", "gbr1"]
+            ];
+        }
+
+        // Southeast Asia
+        if (country is "SG" or "MY" or "TH" or "ID" or "VN" or "PH")
+        {
+            return
+            [
+                ["gsg1", "tpe1"],
+                ["gtk1", "icn1", "syd2"],
+                ["gmec2", "mes1", "gew2", "ams1", "cdg1", "gen1"],
+                ["lax1", "ord1", "gbr1"]
+            ];
+        }
+
+        // East Asia
+        if (country is "JP" or "KR" or "TW" or "HK" or "CN" || (utcHours >= 7.0 && utcHours <= 9.5))
+        {
+            return
+            [
+                ["gtk1", "icn1", "tpe1"],
+                ["gsg1", "syd2"],
+                ["lax1", "gmec2", "mes1", "gen1", "gew2", "ams1", "cdg1"],
+                ["ord1", "gbr1"]
+            ];
+        }
+
+        // Oceania
+        if (country is "AU" or "NZ" || utcHours >= 10.0)
+        {
+            return
+            [
+                ["syd2", "gsg1"],
+                ["gtk1", "tpe1", "icn1"],
+                ["lax1", "ord1", "gmec2", "mes1"],
+                ["ams1", "gew2", "cdg1", "gen1", "gbr1"]
+            ];
+        }
+
+        // Middle East
+        if (country is "AE" or "SA" or "BH" or "QA" or "KW" or "OM" or "EG" or "IL" or "JO" || (utcHours >= 3.0 && utcHours < 5.0))
+        {
+            return
+            [
+                ["gmec2", "mes1"],
+                ["gew2", "ams1", "cdg1", "gsg1"],
+                ["gen1", "tpe1", "gtk1", "icn1"],
+                ["syd2", "ord1", "lax1", "gbr1"]
+            ];
+        }
+
+        // Europe
+        if (utcHours >= -1.0 && utcHours < 3.0)
+        {
+            return
+            [
+                ["ams1", "gew2", "cdg1", "gen1"],
+                ["gmec2", "mes1", "ord1"],
+                ["lax1", "gbr1", "gsg1"],
+                ["tpe1", "gtk1", "icn1", "syd2"]
+            ];
+        }
+
+        // South America
+        if (country is "BR" or "AR" or "CL" or "CO" or "PE" or "UY")
+        {
+            return
+            [
+                ["gbr1", "ord1"],
+                ["lax1", "cdg1", "ams1", "gew2"],
+                ["gen1", "gmec2", "mes1"],
+                ["gsg1", "gtk1", "tpe1", "icn1", "syd2"]
+            ];
+        }
+
+        // North America / Default
+        return
+        [
+            ["ord1", "lax1"],
+            ["gbr1", "ams1", "cdg1", "gew2"],
+            ["gen1", "gtk1", "icn1", "syd2"],
+            ["tpe1", "gsg1", "gmec2", "mes1"]
+        ];
+    }
+
     public async Task<LatencySweepReport> RunLatencySweepAsync(
         ServerDatabase serverDb,
         int samplesPerDatacenter = 20,
         int timeoutMs = 1500,
         int maxParallel = 8,
         bool liftEcoQoSDuringSweep = true,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<ProbeResult>? onServerProbed = null)
     {
         samplesPerDatacenter = Math.Clamp(samplesPerDatacenter, 1, 50);
         timeoutMs = Math.Clamp(timeoutMs, 250, 5000);
@@ -56,36 +189,36 @@ public sealed class ProberEngine
 
         try
         {
-            List<DatacenterEntry> targets = serverDb.Datacenters
-                .Where(d => d.ProbeEndpoint != null && !string.IsNullOrWhiteSpace(d.ProbeEndpoint.Host))
-                .ToList();
+            List<List<DatacenterEntry>> waves = BuildProgressiveWaves(serverDb);
+            var allResults = new List<ProbeResult>();
+            object resultsLock = new();
 
-            var results = new ProbeResult[targets.Count];
             using var throttler = new SemaphoreSlim(maxParallel, maxParallel);
 
-            Task[] tasks = new Task[targets.Count];
-            for (int i = 0; i < targets.Count; i++)
+            foreach (List<DatacenterEntry> wave in waves)
             {
-                int index = i;
-                DatacenterEntry dc = targets[index];
-                tasks[index] = Task.Run(async () =>
+                cancellationToken.ThrowIfCancellationRequested();
+
+                Task[] waveTasks = wave.Select(dc => Task.Run(async () =>
                 {
                     await throttler.WaitAsync(cancellationToken).ConfigureAwait(false);
                     try
                     {
-                        results[index] = await ProbeSingleDatacenterAsync(dc, samplesPerDatacenter, timeoutMs, cancellationToken)
+                        ProbeResult res = await ProbeSingleDatacenterAsync(dc, samplesPerDatacenter, timeoutMs, cancellationToken)
                             .ConfigureAwait(false);
+                        lock (resultsLock) { allResults.Add(res); }
+                        onServerProbed?.Invoke(res);
                     }
                     finally
                     {
                         throttler.Release();
                     }
-                }, cancellationToken);
+                }, cancellationToken)).ToArray();
+
+                await Task.WhenAll(waveTasks).ConfigureAwait(false);
             }
 
-            await Task.WhenAll(tasks).ConfigureAwait(false);
-
-            List<ProbeResult> sorted = results
+            List<ProbeResult> sorted = allResults
                 .OrderBy(r => r.Reachable ? 0 : 1)
                 .ThenBy(r => r.AvgMs)
                 .ThenBy(r => r.LossPercent)
@@ -140,7 +273,6 @@ public sealed class ProberEngine
         string host = dc.ProbeEndpoint!.Host;
         int port = dc.ProbeEndpoint.Port;
 
-        // Pre-resolve IPv4 endpoint once so DNS lookup time never pollutes RTT/jitter
         if (!IPAddress.TryParse(host, out IPAddress? targetIp))
         {
             try
@@ -171,10 +303,7 @@ public sealed class ProberEngine
         {
             ct.ThrowIfCancellationRequested();
             double? rtt = await MeasureSingleTcpRttAsync(targetIp, port, timeoutMs, ct).ConfigureAwait(false);
-            if (rtt.HasValue)
-            {
-                rtts.Add(rtt.Value);
-            }
+            if (rtt.HasValue) rtts.Add(rtt.Value);
 
             if (s < samples - 1)
             {
@@ -211,8 +340,6 @@ public sealed class ProberEngine
         res.MinMs = Math.Round(min, 2);
         res.MaxMs = Math.Round(max, 2);
         res.JitterMs = rtts.Count > 1 ? Math.Round(jitterSum / (rtts.Count - 1), 2) : 0.0;
-
-        // Flag server as Degraded if packet loss >= 5% or jitter > 25ms or spike spread > 80ms
         res.IsDegraded = res.LossPercent >= 5.0 || res.JitterMs > 25.0 || (res.MaxMs - res.MinMs) > 80.0;
         return res;
     }
@@ -237,7 +364,6 @@ public sealed class ProberEngine
         catch (SocketException sex)
         {
             sw.Stop();
-            // Active remote TCP RST still confirms authentic Layer-3/4 round-trip latency
             if (sex.SocketErrorCode == SocketError.ConnectionRefused && sw.Elapsed.TotalMilliseconds > 0.2)
             {
                 return sw.Elapsed.TotalMilliseconds;
@@ -250,10 +376,6 @@ public sealed class ProberEngine
         }
     }
 
-    /// <summary>
-    /// Runs a structured local-only TTL traceroute and stores it in memory tagged IsSanitized = false.
-    /// Raw hops are NEVER exported until PrivacySanitizer strips hops 1-4 and converts to ASNs.
-    /// </summary>
     public async Task<RawTracerouteRecord> RunLocalTracerouteAsync(
         string targetKey,
         string targetHostOrIp,

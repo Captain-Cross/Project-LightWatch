@@ -1,6 +1,7 @@
 <!-- File: Project-LightWatch-App/src/LightWatch.App/Views/DiscordPage.xaml -->
-<!-- Purpose: Phase 2.3 Discord hub — Zero-OAuth LWDB bot binding (/lw bind) and -->
-<!--          indefinite client-only Team-Up History ledger. -->
+<!-- Purpose: Discord tab — Linked Profile Card (avatar, in-server name, @username, User ID, -->
+<!--          Unlink), legacy-bind refresh notice, and All-Time Team-Up History with direct -->
+<!--          1-click Discord DM Invite buttons for past Discord-linked teammates. -->
 <Page
     x:Class="LightWatch.App.Views.DiscordPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -14,36 +15,107 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Zero-OAuth LWDB Connection Card -->
+        <!-- Discord Bot (LWDB) Connection Card -->
         <Border Grid.Row="0" Style="{StaticResource LwCardBorderStyle}">
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+
                     <StackPanel Grid.Column="0" Spacing="2">
                         <TextBlock Text="Discord Bot (LWDB) Connection" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
-                        <TextBlock Text="Link via a one-time /lw bind code in Discord — zero OAuth, zero email access, instant unbind anytime." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+                        <TextBlock Text="Link via a 1-click /lw bind code in Discord — zero OAuth, zero email access, instant unbind anytime." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
                     </StackPanel>
+
                     <Border x:Name="DiscordStatusBadge" Grid.Column="1" Style="{StaticResource LwPillBadgeStyle}" Background="#2694A3B8">
-                        <TextBlock x:Name="DiscordStatusText" Text="NOT LINKED" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
+                        <TextBlock x:Name="DiscordStatusText" Text="NOT LINKED" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwMutedGrayBrush}" />
                     </Border>
                 </Grid>
 
-                <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                    <TextBox x:Name="BindCodeBox" Width="250" PlaceholderText="LW-BIND-XXXX-XXXX" FontFamily="Cascadia Mono, Consolas" />
-                    <Button Content="Link Discord" Click="OnRedeemBindCodeClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="14,7" />
-                    <Button x:Name="UnlinkButton" Content="Unlink" Click="OnUnlinkClick" IsEnabled="False" CornerRadius="6" />
-                </toolkit:WrapPanel>
+                <!-- SHOWN ONLY WHEN LINKED -->
+                <Border
+                    x:Name="LinkedProfilePanel"
+                    Visibility="Collapsed"
+                    CornerRadius="10"
+                    Padding="14,12"
+                    Background="#550A1322"
+                    BorderBrush="#5522C55E"
+                    BorderThickness="1">
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                <TextBlock x:Name="BindFeedbackText" FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+                        <Border
+                            Grid.Column="0"
+                            Width="52"
+                            Height="52"
+                            CornerRadius="26"
+                            BorderThickness="2"
+                            BorderBrush="{StaticResource LwHardLightCyanBrush}"
+                            Background="#3028C8FF">
+                            <Grid>
+                                <TextBlock x:Name="LinkedAvatarInitials" Text="LW" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                                <Ellipse x:Name="LinkedAvatarEllipse" Width="48" Height="48" Visibility="Collapsed">
+                                    <Ellipse.Fill>
+                                        <ImageBrush x:Name="LinkedAvatarBrush" Stretch="UniformToFill" />
+                                    </Ellipse.Fill>
+                                </Ellipse>
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="LinkedServerNameText" Text="Agent" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                                <Border CornerRadius="6" Padding="7,2" Background="#2828C8FF" VerticalAlignment="Center">
+                                    <TextBlock Text="In-Server Name" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource LwHardLightCyanGlowBrush}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock x:Name="LinkedAccountDetailsText" Text="@username • Discord ID: —" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" IsTextSelectionEnabled="True" />
+                            <TextBlock Text="Used in squad bars, 1-click Share on Discord, and Team-Up History invites." FontSize="11" Foreground="#7D90AB" />
+                        </StackPanel>
+
+                        <Button
+                            x:Name="UnlinkButton"
+                            Grid.Column="2"
+                            Content="Unlink this Discord account"
+                            Click="OnUnlinkClick"
+                            VerticalAlignment="Center"
+                            Padding="14,8"
+                            CornerRadius="8"
+                            Background="#38EF4444"
+                            BorderBrush="#88EF4444"
+                            Foreground="#FCA5A5"
+                            FontWeight="SemiBold" />
+                    </Grid>
+                </Border>
+
+                <!-- Upgrade Prompt if Linked Prior to ActionToken Support -->
+                <InfoBar
+                    x:Name="UpgradeBindInfoBar"
+                    IsOpen="False"
+                    IsClosable="False"
+                    Severity="Warning"
+                    Title="1-Time Refresh Required for Discord Sharing"
+                    Message="Click 'Unlink this Discord account' above and run /lw bind once in Discord to fetch your User ID and unlock Share on Discord + Team-Up Invites." />
+
+                <!-- SHOWN ONLY WHEN UNLINKED -->
+                <StackPanel x:Name="UnlinkedBindPanel" Orientation="Horizontal" Spacing="8">
+                    <TextBox x:Name="BindCodeBox" Width="280" PlaceholderText="LW-BIND-..." />
+                    <Button Content="Link Discord" Click="OnRedeemBindCodeClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="14,7" />
+                </StackPanel>
+
+                <TextBlock x:Name="BindFeedbackText" FontSize="12" Foreground="{StaticResource LwHardLightCyanBrush}" TextWrapping="WrapWholeWords" />
             </StackPanel>
         </Border>
 
-        <!-- Indefinite Local Team-Up History Ledger -->
-        <Border Grid.Row="1" Style="{StaticResource LwCardBorderStyle}" Padding="12">
-            <Grid RowSpacing="8">
+        <!-- All-Time Team-Up History (With Direct DM Invite Buttons) -->
+        <Border Grid.Row="1" Style="{StaticResource LwCardBorderStyle}">
+            <Grid RowSpacing="10">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -55,11 +127,18 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock x:Name="TeamUpHeaderText" Text="All-Time Team-Up History (Local)" Style="{StaticResource LwSectionHeaderStyle}" Margin="0" />
-                        <TextBlock Text="Stored indefinitely on your PC only — never uploaded to LightWatch servers. Unlinked friends show as Teammate 1, 2, etc." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+                        <TextBlock x:Name="TeamUpHeaderText" Text="All-Time Team-Up History (Local Only)" Style="{StaticResource LwSectionHeaderStyle}" Margin="0" />
+                        <TextBlock Text="Invite past Discord-linked teammates straight to your squad via bot DM (requires shared server &amp; open DMs)." FontSize="11.5" Foreground="{StaticResource LwCoolSteelBrush}" />
                     </StackPanel>
                     <Button Grid.Column="1" Content="Refresh" Click="OnRefreshClick" CornerRadius="6" VerticalAlignment="Center" />
                 </Grid>
+
+                <!-- Purposeful Empty State -->
+                <StackPanel x:Name="EmptyHistoryState" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Visibility="Collapsed" Padding="24">
+                    <FontIcon Glyph="&#xE716;" FontSize="34" Foreground="#64748B" HorizontalAlignment="Center" />
+                    <TextBlock Text="No Squad Sessions Logged Yet" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="Create or join a squad on the Squad tab — your teammates and sessions will appear here locally." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextAlignment="Center" MaxWidth="400" TextWrapping="WrapWholeWords" />
+                </StackPanel>
 
                 <ListView x:Name="TeamUpHistoryListView" Grid.Row="1" SelectionMode="None">
                     <ListView.ItemContainerStyle>
@@ -70,16 +149,45 @@
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="views:TeamUpHistoryRowItem">
-                            <Border CornerRadius="8" Padding="12,9" Background="#161F2D3D" BorderBrush="#2628C8FF" BorderThickness="1">
+                            <Border CornerRadius="8" Padding="12,9" Background="{x:Bind RowBgBrush}" BorderBrush="{x:Bind RowBorderBrush}" BorderThickness="1.2">
                                 <Grid ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="130" />
-                                        <ColumnDefinition Width="100" />
+                                        <ColumnDefinition Width="115" />
+                                        <ColumnDefinition Width="125" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="{x:Bind WhenLocal}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="1" Text="{x:Bind RoomLabel}" FontWeight="SemiBold" Foreground="{StaticResource LwVishkarGoldBrush}" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="2" Text="{x:Bind TeammatesSummary}" Foreground="{StaticResource LwCeramicWhiteBrush}" VerticalAlignment="Center" TextWrapping="WrapWholeWords" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind RoomLabel}" FontFamily="Cascadia Mono, Consolas" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwVishkarGoldBrush}" VerticalAlignment="Center" />
+
+                                    <ItemsControl Grid.Column="2" ItemsSource="{x:Bind TeammateChips}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="views:HistoryTeammateChip">
+                                                <Border CornerRadius="7" Padding="8,4" Background="#281E293B" BorderBrush="#3864748B" BorderThickness="1">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                        <TextBlock Text="{x:Bind DisplayName}" FontSize="12" Foreground="{StaticResource LwCeramicWhiteBrush}" VerticalAlignment="Center" />
+                                                        <Button
+                                                            Content="Invite"
+                                                            Tag="{x:Bind DiscordUserId}"
+                                                            Click="OnInvitePastTeammateClick"
+                                                            Visibility="{x:Bind InviteVisibility}"
+                                                            Padding="8,2"
+                                                            CornerRadius="5"
+                                                            FontSize="10.5"
+                                                            FontWeight="Bold"
+                                                            Background="#3828C8FF"
+                                                            BorderBrush="#8828C8FF"
+                                                            Foreground="{StaticResource LwHardLightCyanGlowBrush}"
+                                                            ToolTipService.ToolTip="Send a Discord DM invite to this teammate" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </Grid>
                             </Border>
                         </DataTemplate>

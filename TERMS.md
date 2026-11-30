@@ -28,4 +28,3 @@ Project LightWatch is provided **"AS IS"**, without warranty of any kind, expres
 ## 6. Contact
 
 Questions or reports may be submitted at `https://github.com/Captain-Cross/Project-LightWatch/issues` or via `CaptainCrossHere@gmail.com`.
-

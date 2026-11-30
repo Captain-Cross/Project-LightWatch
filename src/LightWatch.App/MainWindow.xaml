@@ -1,7 +1,7 @@
 <!-- File: Project-LightWatch-App/src/LightWatch.App/MainWindow.xaml -->
-<!-- Purpose: Phase 2.3 Domina / Vishkar Hard Light Windows 11 shell with embedded Logo #3, -->
-<!--          Startup Restore Rules visual chart banner, split Invite & Discord navigation, -->
-<!--          optional Console tab, Overwatch HUD notifications, and bottom PartyDockBar. -->
+<!-- Purpose: Domina / Vishkar Hard Light Windows 11 shell — reordered gamer-clear nav -->
+<!--          (Servers, Squad, Match History | Hotkeys, Discord, Privacy, Console, Settings), -->
+<!--          reworked DISENGAGED/ENGAGED/BYPASSED status pill, and DPI-clamped min size. -->
 <Window
     x:Class="LightWatch.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -41,9 +41,23 @@
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Image x:Name="TitleBarLogoImage" Width="22" Height="22" Stretch="Uniform" VerticalAlignment="Center" />
                 <TextBlock Text="Project LightWatch" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" VerticalAlignment="Center" />
-                <Border x:Name="WfpStateBadge" Style="{StaticResource LwPillBadgeStyle}" Background="#2694A3B8" BorderThickness="1" BorderBrush="#4094A3B8">
-                    <TextBlock x:Name="WfpStateText" Text="PASSIVE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwMutedGrayBrush}" />
+
+                <!-- Reworked Tactile Filter Engine Status Pill -->
+                <Border
+                    x:Name="WfpStateBadge"
+                    CornerRadius="11"
+                    Padding="10,4"
+                    Background="#2464748B"
+                    BorderThickness="1.2"
+                    BorderBrush="#5564748B"
+                    VerticalAlignment="Center"
+                    ToolTipService.ToolTip="No server filters active — Overwatch routes normally">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Ellipse x:Name="WfpStateDot" Width="7" Height="7" Fill="#94A3B8" VerticalAlignment="Center" />
+                        <TextBlock x:Name="WfpStateText" Text="DISENGAGED" FontSize="11" FontWeight="Bold" CharacterSpacing="40" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Border>
+
                 <Border x:Name="ActiveMatchBadge" Style="{StaticResource LwPillBadgeStyle}" Background="#2828C8FF" BorderThickness="1" BorderBrush="#8828C8FF" Visibility="Collapsed">
                     <TextBlock x:Name="ActiveMatchText" Text="IN MATCH" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource LwHardLightCyanGlowBrush}" />
                 </Border>
@@ -59,7 +73,7 @@
                     Background="#99121926"
                     BorderBrush="#55EF4444"
                     BorderThickness="1"
-                    ToolTipService.ToolTip="Reset all servers to Default immediately (RCtrl + RAlt + Left)">
+                    ToolTipService.ToolTip="Clear all server filters immediately (RCtrl + RAlt + Left)">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon Glyph="&#xE7BA;" FontSize="13" Foreground="{StaticResource LwPanicRedBrush}" />
                         <TextBlock Text="Panic Reset" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
@@ -74,7 +88,7 @@
                     Background="#99121926"
                     BorderBrush="#5522C55E"
                     BorderThickness="1"
-                    ToolTipService.ToolTip="Restore last active profile (RCtrl + RAlt + Right)">
+                    ToolTipService.ToolTip="Re-engage previous server rules (RCtrl + RAlt + Right)">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon Glyph="&#xE72C;" FontSize="13" Foreground="{StaticResource LwArmedGreenBrush}" />
                         <TextBlock Text="Reconnect" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
@@ -90,16 +104,22 @@
                 PaneDisplayMode="Left"
                 IsBackButtonVisible="Collapsed"
                 IsSettingsVisible="False"
-                OpenPaneLength="200"
+                OpenPaneLength="204"
                 ItemInvoked="OnNavItemInvoked">
 
+                <!-- Top Core Gameplay Loop -->
                 <NavigationView.MenuItems>
-                    <NavigationViewItem Content="Servers" Tag="Servers" IsSelected="True" ToolTipService.ToolTip="Click again to switch between List and Global Map view">
+                    <NavigationViewItem Content="Servers" Tag="Servers" IsSelected="True" ToolTipService.ToolTip="Pick servers &amp; profiles (click again to toggle List / Global Map)">
                         <NavigationViewItem.Icon>
                             <FontIcon Glyph="&#xE774;" />
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
-                    <NavigationViewItem Content="Matches" Tag="Matches">
+                    <NavigationViewItem Content="Squad" Tag="Squad" ToolTipService.ToolTip="Create or join a live synced squad (6-char code)">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE716;" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
+                    <NavigationViewItem Content="Match History" Tag="Matches" ToolTipService.ToolTip="Live match tracker, session log &amp; Discord recaps">
                         <NavigationViewItem.Icon>
                             <FontIcon Glyph="&#xE7FC;" />
                         </NavigationViewItem.Icon>
@@ -107,30 +127,31 @@
                             <InfoBadge x:Name="DownvoteNavBadge" Visibility="Collapsed" />
                         </NavigationViewItem.InfoBadge>
                     </NavigationViewItem>
-                    <NavigationViewItem Content="Invite" Tag="Invite">
+                </NavigationView.MenuItems>
+
+                <!-- Footer Configuration, Account & Trust -->
+                <NavigationView.FooterMenuItems>
+                    <NavigationViewItem Content="Hotkeys" Tag="Hotkeys" ToolTipService.ToolTip="Customize in-game shortcuts (Exclusive Fullscreen safe)">
                         <NavigationViewItem.Icon>
-                            <FontIcon Glyph="&#xE716;" />
+                            <FontIcon Glyph="&#xE765;" />
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
-                    <NavigationViewItem Content="Discord" Tag="Discord">
+                    <NavigationViewItem Content="Discord" Tag="Discord" ToolTipService.ToolTip="Linked Discord account &amp; Team-Up History">
                         <NavigationViewItem.Icon>
                             <FontIcon Glyph="&#xE8BD;" />
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
-                    <NavigationViewItem Content="Privacy" Tag="Privacy">
+                    <NavigationViewItem Content="Privacy" Tag="Privacy" ToolTipService.ToolTip="Data transparency &amp; Inspect-Before-Sending JSON export">
                         <NavigationViewItem.Icon>
                             <FontIcon Glyph="&#xE72E;" />
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
-                </NavigationView.MenuItems>
-
-                <NavigationView.FooterMenuItems>
                     <NavigationViewItem x:Name="ConsoleNavItem" Content="Console" Tag="Console" Visibility="Collapsed" ToolTipService.ToolTip="Advanced Log Mode (live engine console)">
                         <NavigationViewItem.Icon>
                             <FontIcon Glyph="&#xE756;" />
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
-                    <NavigationViewItem Content="Settings" Tag="Settings">
+                    <NavigationViewItem Content="Settings" Tag="Settings" ToolTipService.ToolTip="Engine, audio cues, startup &amp; recovery">
                         <NavigationViewItem.Icon>
                             <FontIcon Glyph="&#xE713;" />
                         </NavigationViewItem.Icon>

@@ -1,7 +1,9 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Squad/WebSocketPartyRelayClient.cs
-// Purpose: Hardened Cloudflare Workers WebSocket client for Project LightWatch Party Sync
-//          (LWS): sends X-LightWatch-Token auth headers, stable clientId for reconnect
-//          deduplication, 0-cost edge "ping" keepalives, and /api/bind/redeem verification.
+// Purpose: Hardened Cloudflare Workers WebSocket & REST client for LWS + ServerIntelHub + LWDB:
+//          - Short 6-char room inspection & 3-try lock verification (/info, /join)
+//          - Leader Disband, Kick, Promote, and live UpdateAuth commands
+//          - Direct Team-Up History Discord DM invites (/api/discord/invite-user)
+//          - Zero-PII community server reliability sync & feedback (/api/db/reliability, /feedback)
 
 using System.Net.Http.Json;
 using System.Net.WebSockets;
@@ -9,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LightWatch.Core.Models;
 
 namespace LightWatch.Core.Squad;
 
@@ -22,9 +25,47 @@ public enum RelayConnectionState
 
 public sealed record LiveDiscordBindResult(
     bool Bound,
+    string? UserId,
+    string? Username,
     string? Callsign,
+    string? GuildId,
     string? AvatarUrl,
+    string? ActionToken,
     string? Message);
+
+public sealed record ShortRoomInfoResult(
+    bool Active,
+    string LeaderName,
+    string DbVersion,
+    int BlockedCount,
+    PartyLockMode LockMode,
+    bool AllowPublic,
+    int MemberCount,
+    string? Message,
+    IReadOnlyList<string>? AnimalChoices = null);
+
+public sealed record ShortRoomJoinResult(
+    bool Ok,
+    string RoomToken,
+    string DbVersion,
+    IReadOnlyList<string> BlockedCodes,
+    PartyLockMode LockMode,
+    bool AllowPublic,
+    string LeaderName,
+    string? Message,
+    int AttemptsRemaining = 3);
+
+public sealed record DiscordShareResult(
+    bool Ok,
+    string Delivery,
+    string Message);
+
+public sealed record DatacenterReliabilityStats(
+    string Code,
+    int Upvotes,
+    int Downvotes,
+    int Leaks,
+    int ReliabilityScore);
 
 public sealed class WebSocketPartyRelayClient : IDisposable
 {
@@ -47,12 +88,20 @@ public sealed class WebSocketPartyRelayClient : IDisposable
     private string _localRole = "MEMBER";
     private string _localColorHex = "#28C8FF";
     private string? _localAvatarUrl;
+    private string? _localDiscordUserId;
+    private string _localDbVersion = string.Empty;
+    private int _localLockMode;
+    private string? _localLockSalt;
+    private string? _localLockHash;
+    private List<string> _localAnimalChoices = new();
+    private bool _localAllowPublic;
     private Dictionary<string, double> _localPings = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _localBlockedCodes = new();
     private RelayConnectionState _connectionState = RelayConnectionState.Disconnected;
     private bool _disposed;
 
     public string BaseUrl { get; }
+    public string LocalClientId => _clientId;
     public bool IsConnected => _socket?.State == WebSocketState.Open;
     public RelayConnectionState ConnectionState => _connectionState;
     public string? ActiveRoomId => _activeRoomId;
@@ -61,6 +110,10 @@ public sealed class WebSocketPartyRelayClient : IDisposable
     public event Action<IReadOnlyList<SquadMember>, bool>? RosterReceived;
     public event Action<string, IReadOnlyList<string>, string>? RulesSyncReceived;
     public event Action<string>? RemotePanicReceived;
+    public event Action<string>? SquadDisbandedReceived;
+    public event Action<string>? KickedFromSquadReceived;
+    public event Action<string, string>? LeaderChangedReceived; // (newLeaderClientId, newLeaderName)
+    public event Action<PartyLockMode, bool, string>? AuthUpdatedReceived;
     public event Action<string>? LogMessage;
 
     public WebSocketPartyRelayClient(string? baseUrl = null)
@@ -76,11 +129,18 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         string? avatarUrl,
         IReadOnlyDictionary<string, double>? initialPings,
         IReadOnlyCollection<string>? initialBlockedCodes,
-        string? roomToken = null)
+        string? roomToken = null,
+        string? dbVersion = null,
+        PartyLockMode lockMode = PartyLockMode.None,
+        string? lockSalt = null,
+        string? lockHash = null,
+        bool allowPublic = false,
+        IReadOnlyList<string>? animalChoices = null,
+        string? discordUserId = null)
     {
         await DisconnectRoomAsync().ConfigureAwait(false);
 
-        string cleanRoomId = roomId.Trim().ToUpperInvariant();
+        string cleanRoomId = roomId.Trim().Replace("-", "").ToUpperInvariant();
         string effectiveToken = !string.IsNullOrWhiteSpace(roomToken)
             ? roomToken.Trim()
             : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"LW-FALLBACK:{cleanRoomId}")))[..32];
@@ -93,6 +153,13 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             _localRole = isLeader ? "LEADER" : "MEMBER";
             _localColorHex = string.IsNullOrWhiteSpace(accentColorHex) ? "#28C8FF" : accentColorHex.Trim();
             _localAvatarUrl = avatarUrl;
+            _localDiscordUserId = discordUserId;
+            _localDbVersion = dbVersion ?? string.Empty;
+            _localLockMode = (int)lockMode;
+            _localLockSalt = lockSalt;
+            _localLockHash = lockHash;
+            _localAnimalChoices = animalChoices != null ? animalChoices.ToList() : new List<string>();
+            _localAllowPublic = allowPublic;
             _localPings = initialPings != null
                 ? new Dictionary<string, double>(initialPings, StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -137,7 +204,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 if (oldSocket.State == WebSocketState.Open)
                 {
                     using var closeCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(350));
-                    await oldSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Left party", closeCts.Token).ConfigureAwait(false);
+                    await oldSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Left squad", closeCts.Token).ConfigureAwait(false);
                 }
             }
             catch { }
@@ -153,6 +220,194 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         SetConnectionState(RelayConnectionState.Disconnected);
     }
 
+    public async Task<ShortRoomInfoResult> InspectShortRoomAsync(string shortCode, CancellationToken ct = default)
+    {
+        string clean = shortCode.Trim().Replace("-", "").ToUpperInvariant();
+        try
+        {
+            using var res = await Http.GetAsync($"{BaseUrl}/api/room/{Uri.EscapeDataString(clean)}/info", ct).ConfigureAwait(false);
+            ShortRoomInfoWire? body = await res.Content.ReadFromJsonAsync<ShortRoomInfoWire>(JsonOpts, ct).ConfigureAwait(false);
+            if (body != null && body.Active)
+            {
+                PartyLockMode mode = Enum.IsDefined(typeof(PartyLockMode), body.LockMode)
+                    ? (PartyLockMode)body.LockMode
+                    : PartyLockMode.None;
+                return new ShortRoomInfoResult(
+                    true, body.LeaderName ?? "Squad Leader", body.DbVersion ?? "",
+                    body.BlockedCount, mode, body.AllowPublic, body.MemberCount, null, body.AnimalChoices);
+            }
+
+            return new ShortRoomInfoResult(false, "", "", 0, PartyLockMode.None, false, 0, body?.Message ?? "Squad room not found or leader has disbanded it.");
+        }
+        catch (Exception ex)
+        {
+            return new ShortRoomInfoResult(false, "", "", 0, PartyLockMode.None, false, 0, $"Could not reach LWS: {ex.Message}");
+        }
+    }
+
+    public async Task<ShortRoomJoinResult> JoinShortRoomAsync(string shortCode, string? unlockSecret = null, CancellationToken ct = default)
+    {
+        string clean = shortCode.Trim().Replace("-", "").ToUpperInvariant();
+        try
+        {
+            using var res = await Http.PostAsJsonAsync(
+                $"{BaseUrl}/api/room/{Uri.EscapeDataString(clean)}/join",
+                new { unlockSecret = unlockSecret ?? "", clientId = _clientId },
+                ct).ConfigureAwait(false);
+
+            ShortRoomJoinWire? body = await res.Content.ReadFromJsonAsync<ShortRoomJoinWire>(JsonOpts, ct).ConfigureAwait(false);
+            if (body != null && body.Ok && !string.IsNullOrWhiteSpace(body.RoomToken))
+            {
+                PartyLockMode mode = Enum.IsDefined(typeof(PartyLockMode), body.LockMode)
+                    ? (PartyLockMode)body.LockMode
+                    : PartyLockMode.None;
+                return new ShortRoomJoinResult(
+                    true, body.RoomToken, body.DbVersion ?? "",
+                    body.BlockedCodes ?? [], mode, body.AllowPublic,
+                    body.LeaderName ?? "Squad Leader", null, body.AttemptsRemaining ?? 3);
+            }
+
+            PartyLockMode errMode = body != null && Enum.IsDefined(typeof(PartyLockMode), body.LockMode)
+                ? (PartyLockMode)body.LockMode
+                : PartyLockMode.None;
+
+            return new ShortRoomJoinResult(
+                false, "", "", [], errMode, false, "",
+                body?.Message ?? $"Join rejected (HTTP {(int)res.StatusCode}).",
+                body?.AttemptsRemaining ?? 0);
+        }
+        catch (Exception ex)
+        {
+            return new ShortRoomJoinResult(false, "", "", [], PartyLockMode.None, false, "", $"Could not reach LWS: {ex.Message}");
+        }
+    }
+
+    public async Task<DiscordShareResult> SharePartyOnDiscordAsync(
+        string actionToken,
+        string shortCode,
+        string displayCode,
+        PartyLockMode lockMode,
+        IReadOnlyCollection<string> blockedCodes,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(actionToken))
+        {
+            return new DiscordShareResult(false, "unlinked", "Link (or re-link) your Discord account via /lw bind in Discord to share directly.");
+        }
+
+        try
+        {
+            using var res = await Http.PostAsJsonAsync(
+                $"{BaseUrl}/api/discord/share-party",
+                new { actionToken, code = shortCode, displayCode, lockMode = (int)lockMode, blockedCodes = blockedCodes.ToArray() },
+                ct).ConfigureAwait(false);
+
+            DiscordShareWire? body = await res.Content.ReadFromJsonAsync<DiscordShareWire>(JsonOpts, ct).ConfigureAwait(false);
+            if (body != null)
+            {
+                return new DiscordShareResult(body.Ok, body.Delivery ?? "unknown", body.Message ?? (body.Ok ? "Shared on Discord!" : "Share failed."));
+            }
+            return new DiscordShareResult(false, "error", $"Relay returned HTTP {(int)res.StatusCode}.");
+        }
+        catch (Exception ex)
+        {
+            return new DiscordShareResult(false, "error", $"Could not reach LWS: {ex.Message}");
+        }
+    }
+
+    public async Task<DiscordShareResult> InviteDiscordUserAsync(
+        string actionToken,
+        string targetUserId,
+        string shortCode,
+        string displayCode,
+        PartyLockMode lockMode,
+        IReadOnlyCollection<string> blockedCodes,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(actionToken))
+        {
+            return new DiscordShareResult(false, "unlinked", "Link your Discord account via /lw bind first to invite past teammates.");
+        }
+
+        try
+        {
+            using var res = await Http.PostAsJsonAsync(
+                $"{BaseUrl}/api/discord/invite-user",
+                new { actionToken, targetUserId, code = shortCode, displayCode, lockMode = (int)lockMode, blockedCodes = blockedCodes.ToArray() },
+                ct).ConfigureAwait(false);
+
+            DiscordShareWire? body = await res.Content.ReadFromJsonAsync<DiscordShareWire>(JsonOpts, ct).ConfigureAwait(false);
+            if (body != null)
+            {
+                return new DiscordShareResult(body.Ok, "dm", body.Message ?? (body.Ok ? "Invite sent!" : "Invite failed."));
+            }
+            return new DiscordShareResult(false, "error", $"Relay returned HTTP {(int)res.StatusCode}.");
+        }
+        catch (Exception ex)
+        {
+            return new DiscordShareResult(false, "error", $"Could not reach LWS: {ex.Message}");
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // LWS Server IP Reliability Hub (/api/db/reliability & /api/db/feedback)
+    // -------------------------------------------------------------------------
+    public async Task<Dictionary<string, DatacenterReliabilityStats>> FetchServerReliabilityAsync(CancellationToken ct = default)
+    {
+        var map = new Dictionary<string, DatacenterReliabilityStats>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var res = await Http.GetAsync($"{BaseUrl}/api/db/reliability", ct).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return map;
+
+            ReliabilityEnvelopeWire? env = await res.Content.ReadFromJsonAsync<ReliabilityEnvelopeWire>(JsonOpts, ct).ConfigureAwait(false);
+            if (env?.Datacenters == null) return map;
+
+            foreach (var kv in env.Datacenters)
+            {
+                map[kv.Key] = new DatacenterReliabilityStats(
+                    kv.Key.ToLowerInvariant(),
+                    kv.Value.Upvotes,
+                    kv.Value.Downvotes,
+                    kv.Value.Leaks,
+                    kv.Value.ReliabilityScore);
+            }
+        }
+        catch { }
+
+        return map;
+    }
+
+    public async Task SubmitServerFeedbackAsync(
+        string datacenterCode,
+        string? confirmedCode,
+        string remoteServerIp,
+        string feedback,
+        bool isUnmappedIp,
+        bool blockedLeakDetected,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            using var res = await Http.PostAsJsonAsync(
+                $"{BaseUrl}/api/db/feedback",
+                new
+                {
+                    datacenterCode,
+                    confirmedCode,
+                    remoteServerIp,
+                    feedback,
+                    isUnmappedIp,
+                    blockedLeakDetected
+                },
+                ct).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    // -------------------------------------------------------------------------
+    // Live Squad Room Commands (Leader & Member)
+    // -------------------------------------------------------------------------
     public Task SendPingsAsync(IReadOnlyDictionary<string, double> pings, CancellationToken ct = default)
     {
         lock (_stateLock)
@@ -178,9 +433,47 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         lock (_stateLock)
         {
             _localBlockedCodes = normalized;
+            _localDbVersion = dbVersion;
         }
 
         return SendJsonAsync(new { type = "rules", blockedCodes = normalized, dbVersion }, ct);
+    }
+
+    public Task SendDisbandAsync(CancellationToken ct = default)
+        => SendJsonAsync(new { type = "disband" }, ct);
+
+    public Task SendKickAsync(string targetClientId, CancellationToken ct = default)
+        => SendJsonAsync(new { type = "kick", targetClientId }, ct);
+
+    public Task SendPromoteAsync(string targetClientId, CancellationToken ct = default)
+        => SendJsonAsync(new { type = "promote", targetClientId }, ct);
+
+    public Task SendUpdateAuthAsync(
+        PartyLockMode lockMode,
+        string? lockSalt,
+        string? lockHash,
+        IReadOnlyList<string>? animalChoices,
+        bool allowPublic,
+        CancellationToken ct = default)
+    {
+        lock (_stateLock)
+        {
+            _localLockMode = (int)lockMode;
+            _localLockSalt = lockSalt;
+            _localLockHash = lockHash;
+            _localAnimalChoices = animalChoices != null ? animalChoices.ToList() : new List<string>();
+            _localAllowPublic = allowPublic;
+        }
+
+        return SendJsonAsync(new
+        {
+            type = "update_auth",
+            lockMode = (int)lockMode,
+            lockSalt,
+            lockHash,
+            animalChoices = animalChoices?.ToArray() ?? [],
+            allowPublic
+        }, ct);
     }
 
     public async Task SendPanicAsync(string roomId, string triggeredBy, CancellationToken ct = default, string? roomToken = null)
@@ -216,7 +509,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
     {
         if (string.IsNullOrWhiteSpace(code))
         {
-            return new LiveDiscordBindResult(false, null, null, "Paste a code generated by /lw bind in Discord.");
+            return new LiveDiscordBindResult(false, null, null, null, null, null, null, "Paste a code generated by /lw bind in Discord.");
         }
 
         try
@@ -225,14 +518,16 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             BindRedeemResponse? body = await res.Content.ReadFromJsonAsync<BindRedeemResponse>(JsonOpts, ct).ConfigureAwait(false);
             if (body != null)
             {
-                return new LiveDiscordBindResult(body.Bound, body.Callsign, body.AvatarUrl, body.Message);
+                return new LiveDiscordBindResult(
+                    body.Bound, body.UserId, body.Username, body.Callsign,
+                    body.GuildId, body.AvatarUrl, body.ActionToken, body.Message);
             }
 
-            return new LiveDiscordBindResult(false, null, null, $"Relay returned HTTP {(int)res.StatusCode}.");
+            return new LiveDiscordBindResult(false, null, null, null, null, null, null, $"Relay returned HTTP {(int)res.StatusCode}.");
         }
         catch (Exception ex)
         {
-            return new LiveDiscordBindResult(false, null, null, $"Could not reach LightWatch Relay: {ex.Message}");
+            return new LiveDiscordBindResult(false, null, null, null, null, null, null, $"Could not reach LightWatch Relay: {ex.Message}");
         }
     }
 
@@ -243,8 +538,11 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         while (!ct.IsCancellationRequested)
         {
             string? roomId;
-            string token, name, role, color;
-            string? avatar;
+            string token, name, role, color, dbVer;
+            string? avatar, discordUid, lockSalt, lockHash;
+            int lockMode;
+            bool allowPublic;
+            List<string> animalChoices;
             Dictionary<string, double> pings;
             List<string> blocked;
 
@@ -256,6 +554,13 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 role = _localRole;
                 color = _localColorHex;
                 avatar = _localAvatarUrl;
+                discordUid = _localDiscordUserId;
+                dbVer = _localDbVersion;
+                lockMode = _localLockMode;
+                lockSalt = _localLockSalt;
+                lockHash = _localLockHash;
+                animalChoices = new List<string>(_localAnimalChoices);
+                allowPublic = _localAllowPublic;
                 pings = new Dictionary<string, double>(_localPings, StringComparer.OrdinalIgnoreCase);
                 blocked = new List<string>(_localBlockedCodes);
             }
@@ -266,6 +571,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             ws.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
             ws.Options.SetRequestHeader("X-LightWatch-Token", token);
 
+            bool shouldStopReconnecting = false;
             try
             {
                 string wsBase = BaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
@@ -293,14 +599,21 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                     role,
                     accentColorHex = color,
                     avatarUrl = avatar,
+                    discordUserId = discordUid,
+                    dbVersion = dbVer,
                     pings = roundedPings,
-                    blockedCodes = blocked
+                    blockedCodes = blocked,
+                    lockMode,
+                    lockSalt,
+                    lockHash,
+                    animalChoices,
+                    allowPublic
                 }, ct).ConfigureAwait(false);
 
                 using var keepaliveCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 Task keepaliveTask = RunKeepaliveLoopAsync(ws, keepaliveCts.Token);
 
-                await ReceiveLoopAsync(ws, ct).ConfigureAwait(false);
+                shouldStopReconnecting = await ReceiveLoopAsync(ws, ct).ConfigureAwait(false);
 
                 keepaliveCts.Cancel();
                 try { await keepaliveTask.ConfigureAwait(false); } catch { }
@@ -322,16 +635,19 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 }
             }
 
-            if (!ct.IsCancellationRequested)
+            if (shouldStopReconnecting || ct.IsCancellationRequested)
             {
-                SetConnectionState(RelayConnectionState.Reconnecting);
-                try
-                {
-                    await Task.Delay(backoffMs, ct).ConfigureAwait(false);
-                    backoffMs = Math.Min(backoffMs * 2, 12000);
-                }
-                catch (OperationCanceledException) { break; }
+                SetConnectionState(RelayConnectionState.Disconnected);
+                break;
             }
+
+            SetConnectionState(RelayConnectionState.Reconnecting);
+            try
+            {
+                await Task.Delay(backoffMs, ct).ConfigureAwait(false);
+                backoffMs = Math.Min(backoffMs * 2, 12000);
+            }
+            catch (OperationCanceledException) { break; }
         }
     }
 
@@ -345,7 +661,8 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         }
     }
 
-    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
+    // Returns true if the room closed permanently (4000 disbanded / 4001 kicked)
+    private async Task<bool> ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
     {
         byte[] buffer = new byte[8192];
         var sb = new StringBuilder();
@@ -357,7 +674,11 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             do
             {
                 result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
-                if (result.MessageType == WebSocketMessageType.Close) return;
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    int closeCode = (int)(result.CloseStatus ?? WebSocketCloseStatus.NormalClosure);
+                    return closeCode is 4000 or 4001;
+                }
                 sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
             } while (!result.EndOfMessage);
 
@@ -367,16 +688,18 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 continue;
             }
 
-            DispatchIncomingMessage(text);
+            if (DispatchIncomingMessage(text)) return true;
         }
+
+        return false;
     }
 
-    private void DispatchIncomingMessage(string json)
+    private bool DispatchIncomingMessage(string json)
     {
         try
         {
             using JsonDocument doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("type", out JsonElement typeEl)) return;
+            if (!doc.RootElement.TryGetProperty("type", out JsonElement typeEl)) return false;
             string? msgType = typeEl.GetString();
 
             switch (msgType)
@@ -402,6 +725,8 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                             list.Add(new SquadMember
                             {
                                 Slot = slot++,
+                                ClientId = m.TryGetProperty("clientId", out JsonElement cid) ? (cid.GetString() ?? string.Empty) : string.Empty,
+                                DiscordUserId = m.TryGetProperty("discordUserId", out JsonElement duid) && duid.ValueKind == JsonValueKind.String ? duid.GetString() : null,
                                 Label = m.TryGetProperty("displayName", out JsonElement n) ? (n.GetString() ?? $"Teammate {slot - 1}") : $"Teammate {slot - 1}",
                                 Role = m.TryGetProperty("role", out JsonElement r) ? (r.GetString() ?? "MEMBER") : "MEMBER",
                                 AccentColorHex = m.TryGetProperty("accentColorHex", out JsonElement c) ? (c.GetString() ?? "#28C8FF") : "#28C8FF",
@@ -440,6 +765,38 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                     break;
                 }
 
+                case "disbanded":
+                {
+                    string by = doc.RootElement.TryGetProperty("by", out JsonElement b) ? (b.GetString() ?? "Squad Leader") : "Squad Leader";
+                    SquadDisbandedReceived?.Invoke(by);
+                    return true;
+                }
+
+                case "kicked":
+                {
+                    string by = doc.RootElement.TryGetProperty("by", out JsonElement b) ? (b.GetString() ?? "Squad Leader") : "Squad Leader";
+                    KickedFromSquadReceived?.Invoke(by);
+                    return true;
+                }
+
+                case "leader_changed":
+                {
+                    string newCid = doc.RootElement.TryGetProperty("newLeaderClientId", out JsonElement nc) ? (nc.GetString() ?? "") : "";
+                    string newName = doc.RootElement.TryGetProperty("newLeaderName", out JsonElement nn) ? (nn.GetString() ?? "Teammate") : "Teammate";
+                    LeaderChangedReceived?.Invoke(newCid, newName);
+                    break;
+                }
+
+                case "auth_updated":
+                {
+                    int lm = doc.RootElement.TryGetProperty("lockMode", out JsonElement lEl) ? lEl.GetInt32() : 0;
+                    bool pub = doc.RootElement.TryGetProperty("allowPublic", out JsonElement pEl) && pEl.GetBoolean();
+                    string by = doc.RootElement.TryGetProperty("by", out JsonElement bEl) ? (bEl.GetString() ?? "Squad Leader") : "Squad Leader";
+                    PartyLockMode mode = Enum.IsDefined(typeof(PartyLockMode), lm) ? (PartyLockMode)lm : PartyLockMode.None;
+                    AuthUpdatedReceived?.Invoke(mode, pub, by);
+                    break;
+                }
+
                 case "error":
                 {
                     string err = doc.RootElement.TryGetProperty("message", out JsonElement msgEl) ? (msgEl.GetString() ?? "Relay error") : "Relay error";
@@ -449,6 +806,8 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             }
         }
         catch { }
+
+        return false;
     }
 
     private void SetConnectionState(RelayConnectionState state)
@@ -501,8 +860,58 @@ public sealed class WebSocketPartyRelayClient : IDisposable
     private sealed class BindRedeemResponse
     {
         [JsonPropertyName("bound")] public bool Bound { get; set; }
+        [JsonPropertyName("userId")] public string? UserId { get; set; }
+        [JsonPropertyName("username")] public string? Username { get; set; }
         [JsonPropertyName("callsign")] public string? Callsign { get; set; }
+        [JsonPropertyName("guildId")] public string? GuildId { get; set; }
         [JsonPropertyName("avatarUrl")] public string? AvatarUrl { get; set; }
+        [JsonPropertyName("actionToken")] public string? ActionToken { get; set; }
         [JsonPropertyName("message")] public string? Message { get; set; }
+    }
+
+    private sealed class ShortRoomInfoWire
+    {
+        [JsonPropertyName("active")] public bool Active { get; set; }
+        [JsonPropertyName("leaderName")] public string? LeaderName { get; set; }
+        [JsonPropertyName("dbVersion")] public string? DbVersion { get; set; }
+        [JsonPropertyName("blockedCount")] public int BlockedCount { get; set; }
+        [JsonPropertyName("lockMode")] public int LockMode { get; set; }
+        [JsonPropertyName("animalChoices")] public List<string>? AnimalChoices { get; set; }
+        [JsonPropertyName("allowPublic")] public bool AllowPublic { get; set; }
+        [JsonPropertyName("memberCount")] public int MemberCount { get; set; }
+        [JsonPropertyName("message")] public string? Message { get; set; }
+    }
+
+    private sealed class ShortRoomJoinWire
+    {
+        [JsonPropertyName("ok")] public bool Ok { get; set; }
+        [JsonPropertyName("roomToken")] public string? RoomToken { get; set; }
+        [JsonPropertyName("dbVersion")] public string? DbVersion { get; set; }
+        [JsonPropertyName("blockedCodes")] public List<string>? BlockedCodes { get; set; }
+        [JsonPropertyName("lockMode")] public int LockMode { get; set; }
+        [JsonPropertyName("allowPublic")] public bool AllowPublic { get; set; }
+        [JsonPropertyName("leaderName")] public string? LeaderName { get; set; }
+        [JsonPropertyName("attemptsRemaining")] public int? AttemptsRemaining { get; set; }
+        [JsonPropertyName("message")] public string? Message { get; set; }
+    }
+
+    private sealed class DiscordShareWire
+    {
+        [JsonPropertyName("ok")] public bool Ok { get; set; }
+        [JsonPropertyName("delivery")] public string? Delivery { get; set; }
+        [JsonPropertyName("message")] public string? Message { get; set; }
+    }
+
+    private sealed class ReliabilityEnvelopeWire
+    {
+        [JsonPropertyName("datacenters")] public Dictionary<string, ReliabilityEntryWire>? Datacenters { get; set; }
+    }
+
+    private sealed class ReliabilityEntryWire
+    {
+        [JsonPropertyName("upvotes")] public int Upvotes { get; set; }
+        [JsonPropertyName("downvotes")] public int Downvotes { get; set; }
+        [JsonPropertyName("leaks")] public int Leaks { get; set; }
+        [JsonPropertyName("reliabilityScore")] public int ReliabilityScore { get; set; }
     }
 }

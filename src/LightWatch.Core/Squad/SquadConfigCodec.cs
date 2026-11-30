@@ -1,7 +1,7 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Squad/SquadConfigCodec.cs
-// Purpose: Tamper-checked LW1-... / lightwatch://sync/v1/... squad invite codec (v2 with
-//          128-bit LWS RoomToken), 6-player roster cap, Passcode & Live Animal Picture locks,
-//          live Cloudflare PartyRoom roster sync, and Overwatch Party Predicted Server math.
+// Purpose: Clean 6-char lookalike-free party codes (K7M-9P2) + legacy LW1- offline codes,
+//          18-animal randomized Animal Picture Lock, live auth update support, leadership
+//          tracking, and Overwatch Party Predicted Server math.
 
 using System.Security.Cryptography;
 using System.Text;
@@ -14,6 +14,8 @@ namespace LightWatch.Core.Squad;
 public sealed class SquadMember
 {
     public int Slot { get; init; }
+    public string ClientId { get; init; } = string.Empty;
+    public string? DiscordUserId { get; init; }
     public string Label { get; init; } = string.Empty;
     public string Role { get; init; } = "MEMBER"; // LEADER | MEMBER
     public string AccentColorHex { get; init; } = "#28C8FF";
@@ -52,7 +54,8 @@ public sealed record SquadShareResult(
     IReadOnlyList<string> BlockedCodes,
     PartyLockMode LockMode = PartyLockMode.None,
     bool AllowPublicLinkOnRequest = false,
-    string RoomToken = "");
+    string RoomToken = "",
+    string DisplayCode = "");
 
 public sealed record SquadImportResult(
     string RoomId,
@@ -77,15 +80,29 @@ public sealed record SquadAddMemberResult(
 public sealed class SquadConfigCodec
 {
     public const int MaxSquadSize = 6;
+    private const string SafeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+    // 18 distinct animals (original 6 kept first for backwards test compatibility)
     public static readonly IReadOnlyList<AnimalLockOption> AnimalCatalog =
     [
-        new("fox",   "Red Fox",       "https://upload.wikimedia.org/wikipedia/commons/thumb/1/16/Fox_-_British_Wildlife_Centre_%2817429406401%29.jpg/320px-Fox_-_British_Wildlife_Centre_%2817429406401%29.jpg", "🦊"),
-        new("owl",   "Snowy Owl",     "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Snowy_Owl_%28240866707%29.jpeg/320px-Snowy_Owl_%28240866707%29.jpeg", "🦉"),
-        new("wolf",  "Gray Wolf",     "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5f/Kolm%C3%A5rden_Wolf.jpg/320px-Kolm%C3%A5rden_Wolf.jpg", "🐺"),
-        new("otter", "Sea Otter",     "https://upload.wikimedia.org/wikipedia/commons/thumb/0/02/Sea_Otter_%28Enhydra_lutris%29_%2825169790524%29_crop.jpg/320px-Sea_Otter_%28Enhydra_lutris%29_%2825169790524%29_crop.jpg", "🦦"),
-        new("panda", "Giant Panda",   "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0f/Grosser_Panda.JPG/320px-Grosser_Panda.JPG", "🐼"),
-        new("lynx",  "Eurasian Lynx", "https://upload.wikimedia.org/wikipedia/commons/thumb/6/68/Lynx_lynx_poing.jpg/320px-Lynx_lynx_poing.jpg", "🐱")
+        new("fox",      "Red Fox",        "https://upload.wikimedia.org/wikipedia/commons/thumb/1/16/Fox_-_British_Wildlife_Centre_%2817429406401%29.jpg/320px-Fox_-_British_Wildlife_Centre_%2817429406401%29.jpg", "🦊"),
+        new("owl",      "Snowy Owl",      "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Snowy_Owl_%28240866707%29.jpeg/320px-Snowy_Owl_%28240866707%29.jpeg", "🦉"),
+        new("wolf",     "Gray Wolf",      "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5f/Kolm%C3%A5rden_Wolf.jpg/320px-Kolm%C3%A5rden_Wolf.jpg", "🐺"),
+        new("otter",    "Sea Otter",      "https://upload.wikimedia.org/wikipedia/commons/thumb/0/02/Sea_Otter_%28Enhydra_lutris%29_%2825169790524%29_crop.jpg/320px-Sea_Otter_%28Enhydra_lutris%29_%2825169790524%29_crop.jpg", "🦦"),
+        new("panda",    "Giant Panda",    "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0f/Grosser_Panda.JPG/320px-Grosser_Panda.JPG", "🐼"),
+        new("lynx",     "Eurasian Lynx",  "https://upload.wikimedia.org/wikipedia/commons/thumb/6/68/Lynx_lynx_poing.jpg/320px-Lynx_lynx_poing.jpg", "🐱"),
+        new("tiger",    "Bengal Tiger",   "https://upload.wikimedia.org/wikipedia/commons/thumb/5/56/Tiger.50.jpg/320px-Tiger.50.jpg", "🐯"),
+        new("eagle",    "Bald Eagle",     "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/About_to_Launch_%2826075320352%29.jpg/320px-About_to_Launch_%2826075320352%29.jpg", "🦅"),
+        new("penguin",  "Emperor Penguin","https://upload.wikimedia.org/wikipedia/commons/thumb/0/07/Emperor_Penguin_Manchot_empereur.jpg/320px-Emperor_Penguin_Manchot_empereur.jpg", "🐧"),
+        new("koala",    "Koala",          "https://upload.wikimedia.org/wikipedia/commons/thumb/4/49/Koala_climbing_tree.jpg/320px-Koala_climbing_tree.jpg", "🐨"),
+        new("dolphin",  "Dolphin",        "https://upload.wikimedia.org/wikipedia/commons/thumb/1/10/Tursiops_truncatus_01.jpg/320px-Tursiops_truncatus_01.jpg", "🐬"),
+        new("falcon",   "Peregrine Falcon","https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Falco_peregrinus_good_-_Christopher_Watson.jpg/320px-Falco_peregrinus_good_-_Christopher_Watson.jpg", "🐦"),
+        new("bear",     "Grizzly Bear",   "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a9/GrizzlyBearJeanBeaufort.jpg/320px-GrizzlyBearJeanBeaufort.jpg", "🐻"),
+        new("deer",     "Red Deer",       "https://upload.wikimedia.org/wikipedia/commons/thumb/4/4b/Cervus_elaphus_Luc_Viatour_6.jpg/320px-Cervus_elaphus_Luc_Viatour_6.jpg", "🦌"),
+        new("turtle",   "Sea Turtle",     "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bb/Hawaii_turtle_2.JPG/320px-Hawaii_turtle_2.JPG", "🐢"),
+        new("octopus",  "Octopus",        "https://upload.wikimedia.org/wikipedia/commons/thumb/5/57/Octopus2.jpg/320px-Octopus2.jpg", "🐙"),
+        new("shark",    "White Shark",    "https://upload.wikimedia.org/wikipedia/commons/thumb/5/56/White_shark.jpg/320px-White_shark.jpg", "🦈"),
+        new("redpanda", "Red Panda",      "https://upload.wikimedia.org/wikipedia/commons/thumb/f/fe/Ailurus_fulgens_RoterPanda_LesserPanda.jpg/320px-Ailurus_fulgens_RoterPanda_LesserPanda.jpg", "🦝")
     ];
 
     private sealed class WirePayload
@@ -106,20 +123,123 @@ public sealed class SquadConfigCodec
     private readonly List<SquadMember> _members = new();
 
     public bool IsActive { get; private set; }
+    public bool IsLocalLeader { get; private set; }
     public string? RoomId { get; private set; }
+    public string? DisplayShortCode => FormatShortCode(RoomId);
+    public string? ShortJoinLink => string.IsNullOrWhiteSpace(RoomId)
+        ? null
+        : $"{WebSocketPartyRelayClient.DefaultRelayBaseUrl}/open#squad={RoomId}";
     public string? RoomToken { get; private set; }
     public string? ShareCode { get; private set; }
     public string? ShareUri { get; private set; }
     public PartyLockMode ActiveLockMode { get; private set; } = PartyLockMode.None;
+    public string? ActiveLockSalt { get; private set; }
+    public string? ActiveLockHash { get; private set; }
+    public IReadOnlyList<string> ActiveAnimalChoices { get; private set; } = [];
     public bool AllowPublicLinkOnRequest { get; private set; }
     public bool HasRuleMismatchWarning { get; set; }
+
+    /// <summary>
+    /// Returns a freshly randomized set of count animals from the 18-animal catalog,
+    /// guaranteeing requiredAnimalId is included if provided.
+    /// </summary>
+    public static List<AnimalLockOption> GetRandomizedAnimalGrid(string? requiredAnimalId = null, int count = 6)
+    {
+        count = Math.Clamp(count, 2, AnimalCatalog.Count);
+        var pool = AnimalCatalog.ToList();
+        Shuffle(pool);
+
+        List<AnimalLockOption> chosen = new(count);
+        if (!string.IsNullOrWhiteSpace(requiredAnimalId))
+        {
+            AnimalLockOption? req = pool.FirstOrDefault(a => a.Id.Equals(requiredAnimalId, StringComparison.OrdinalIgnoreCase));
+            if (req != null)
+            {
+                chosen.Add(req);
+                pool.Remove(req);
+            }
+        }
+
+        foreach (AnimalLockOption item in pool)
+        {
+            if (chosen.Count >= count) break;
+            chosen.Add(item);
+        }
+
+        Shuffle(chosen);
+        return chosen;
+    }
+
+    public static List<AnimalLockOption> ResolveAnimalChoicesOrRandom(IReadOnlyList<string>? ids, int count = 6)
+    {
+        if (ids == null || ids.Count == 0) return GetRandomizedAnimalGrid(null, count);
+
+        var byId = AnimalCatalog.ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase);
+        var resolved = ids
+            .Where(id => byId.ContainsKey(id))
+            .Select(id => byId[id])
+            .DistinctBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (resolved.Count < 2) return GetRandomizedAnimalGrid(null, count);
+        Shuffle(resolved);
+        return resolved;
+    }
+
+    private static void Shuffle<T>(IList<T> list)
+    {
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = RandomNumberGenerator.GetInt32(i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+    }
+
+    public static string? TryNormalizeShortCode(string? rawInput)
+    {
+        if (string.IsNullOrWhiteSpace(rawInput)) return null;
+        string s = rawInput.Trim();
+
+        const string joinPrefix = "lightwatch://join/";
+        const string syncPrefix = "lightwatch://sync/v1/";
+        if (s.StartsWith(joinPrefix, StringComparison.OrdinalIgnoreCase)) s = s[joinPrefix.Length..];
+        else if (s.StartsWith(syncPrefix, StringComparison.OrdinalIgnoreCase)) s = s[syncPrefix.Length..];
+        else if (s.Contains("#squad=", StringComparison.OrdinalIgnoreCase))
+        {
+            int idx = s.IndexOf("#squad=", StringComparison.OrdinalIgnoreCase);
+            s = Uri.UnescapeDataString(s[(idx + 7)..]);
+        }
+
+        if (s.StartsWith("LW1-", StringComparison.OrdinalIgnoreCase)) return null;
+
+        string stripped = new string(s.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+        return stripped.Length is >= 6 and <= 8 ? stripped : null;
+    }
+
+    public static string? FormatShortCode(string? roomId)
+    {
+        if (string.IsNullOrWhiteSpace(roomId)) return null;
+        string clean = roomId.Trim().ToUpperInvariant();
+        return clean.Length == 6 ? $"{clean[..3]}-{clean[3..]}" : clean;
+    }
+
+    public static string GenerateShortRoomCode(int length = 6)
+    {
+        byte[] bytes = RandomNumberGenerator.GetBytes(length);
+        char[] chars = new char[length];
+        for (int i = 0; i < length; i++)
+        {
+            chars[i] = SafeAlphabet[bytes[i] % SafeAlphabet.Length];
+        }
+        return new string(chars);
+    }
 
     public IReadOnlyList<SquadMember> GetMembersSnapshot()
     {
         lock (_lock) { return _members.ToArray(); }
     }
 
-    public void ApplyRemoteRoster(IReadOnlyList<SquadMember> remoteMembers, bool hasRuleMismatch)
+    public void ApplyRemoteRoster(IReadOnlyList<SquadMember> remoteMembers, bool hasRuleMismatch, string? localClientId = null)
     {
         lock (_lock)
         {
@@ -131,6 +251,66 @@ public sealed class SquadConfigCodec
                 _members.Add(m);
             }
             HasRuleMismatchWarning = hasRuleMismatch;
+
+            if (!string.IsNullOrWhiteSpace(localClientId))
+            {
+                SquadMember? self = _members.FirstOrDefault(m =>
+                    string.Equals(m.ClientId, localClientId, StringComparison.OrdinalIgnoreCase));
+                if (self != null)
+                {
+                    IsLocalLeader = string.Equals(self.Role, "LEADER", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Updates lock settings on an already-active squad room (leader only).
+    /// </summary>
+    public (string? Salt, string? Hash, IReadOnlyList<string> AnimalChoices) UpdateActiveLock(
+        PartyLockMode newMode,
+        string? lockSecret,
+        bool allowPublicLink,
+        IReadOnlyList<string>? animalChoices = null)
+    {
+        string? salt = null;
+        string? hash = null;
+        IReadOnlyList<string> choices = [];
+
+        if (newMode != PartyLockMode.None)
+        {
+            if (string.IsNullOrWhiteSpace(lockSecret))
+            {
+                throw new ArgumentException("A passcode or secret animal must be chosen when Party Lock is enabled.");
+            }
+            salt = Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
+            hash = ComputeLockHash(salt, lockSecret);
+            if (newMode == PartyLockMode.AnimalPicture)
+            {
+                choices = animalChoices != null && animalChoices.Contains(lockSecret, StringComparer.OrdinalIgnoreCase)
+                    ? animalChoices.ToArray()
+                    : GetRandomizedAnimalGrid(lockSecret, 6).Select(a => a.Id).ToArray();
+            }
+        }
+
+        lock (_lock)
+        {
+            ActiveLockMode = newMode;
+            ActiveLockSalt = salt;
+            ActiveLockHash = hash;
+            ActiveAnimalChoices = choices;
+            AllowPublicLinkOnRequest = allowPublicLink;
+        }
+
+        return (salt, hash, choices);
+    }
+
+    public void ApplyRemoteAuthMetadata(PartyLockMode mode, bool allowPublic)
+    {
+        lock (_lock)
+        {
+            ActiveLockMode = mode;
+            AllowPublicLinkOnRequest = allowPublic;
         }
     }
 
@@ -143,7 +323,10 @@ public sealed class SquadConfigCodec
         bool allowPublicLinkOnRequest = false,
         string leaderAccentColorHex = "#D9B35F",
         string? leaderAvatarUrl = null,
-        IReadOnlyDictionary<string, double>? leaderPings = null)
+        IReadOnlyDictionary<string, double>? leaderPings = null,
+        IReadOnlyList<string>? animalChoices = null,
+        string? leaderDiscordUserId = null,
+        string? leaderClientId = null)
     {
         List<string> normalized = blockedCodes
             .Select(c => c.Trim().ToLowerInvariant())
@@ -154,6 +337,7 @@ public sealed class SquadConfigCodec
 
         string? salt = null;
         string? hash = null;
+        IReadOnlyList<string> resolvedChoices = [];
         if (lockMode != PartyLockMode.None)
         {
             if (string.IsNullOrWhiteSpace(lockSecret))
@@ -162,9 +346,15 @@ public sealed class SquadConfigCodec
             }
             salt = Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
             hash = ComputeLockHash(salt, lockSecret);
+            if (lockMode == PartyLockMode.AnimalPicture)
+            {
+                resolvedChoices = animalChoices != null && animalChoices.Contains(lockSecret, StringComparer.OrdinalIgnoreCase)
+                    ? animalChoices.ToArray()
+                    : GetRandomizedAnimalGrid(lockSecret, 6).Select(a => a.Id).ToArray();
+            }
         }
 
-        string roomId = Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
+        string roomId = GenerateShortRoomCode(6);
         string roomToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         var payload = new WirePayload
         {
@@ -190,11 +380,15 @@ public sealed class SquadConfigCodec
         lock (_lock)
         {
             IsActive = true;
+            IsLocalLeader = true;
             RoomId = roomId;
             RoomToken = roomToken;
             ShareCode = code;
             ShareUri = uri;
             ActiveLockMode = lockMode;
+            ActiveLockSalt = salt;
+            ActiveLockHash = hash;
+            ActiveAnimalChoices = resolvedChoices;
             AllowPublicLinkOnRequest = allowPublicLinkOnRequest;
             HasRuleMismatchWarning = false;
 
@@ -202,6 +396,8 @@ public sealed class SquadConfigCodec
             _members.Add(new SquadMember
             {
                 Slot = 1,
+                ClientId = leaderClientId ?? string.Empty,
+                DiscordUserId = leaderDiscordUserId,
                 Label = string.IsNullOrWhiteSpace(leaderLabel) ? "Squad Leader" : leaderLabel.Trim(),
                 Role = "LEADER",
                 AccentColorHex = leaderAccentColorHex,
@@ -212,7 +408,77 @@ public sealed class SquadConfigCodec
             });
         }
 
-        return new SquadShareResult(roomId, code, uri, dbVersion, normalized, lockMode, allowPublicLinkOnRequest, roomToken);
+        return new SquadShareResult(
+            roomId, code, uri, dbVersion, normalized, lockMode,
+            allowPublicLinkOnRequest, roomToken, FormatShortCode(roomId) ?? roomId);
+    }
+
+    public SquadImportResult ActivateJoinedShortRoom(
+        string roomId,
+        string roomToken,
+        string remoteDbVersion,
+        IEnumerable<string> remoteBlockedCodes,
+        PartyLockMode lockMode,
+        bool allowPublicLink,
+        string leaderLabel,
+        ServerDatabase localDb,
+        string memberLabel,
+        string memberAccentColorHex,
+        string? memberAvatarUrl,
+        IReadOnlyDictionary<string, double>? memberPings,
+        string? memberDiscordUserId = null,
+        string? memberClientId = null)
+    {
+        var validCodes = new HashSet<string>(localDb.Datacenters.Select(d => d.Code), StringComparer.OrdinalIgnoreCase);
+        List<string> acceptedBlocks = remoteBlockedCodes
+            .Where(c => validCodes.Contains(c))
+            .Select(c => c.ToLowerInvariant())
+            .Distinct()
+            .OrderBy(c => c, StringComparer.Ordinal)
+            .ToList();
+
+        string cleanRoom = roomId.Trim().ToUpperInvariant();
+
+        lock (_lock)
+        {
+            IsActive = true;
+            IsLocalLeader = false;
+            RoomId = cleanRoom;
+            RoomToken = roomToken;
+            ShareCode = FormatShortCode(cleanRoom);
+            ShareUri = $"lightwatch://join/{cleanRoom}";
+            ActiveLockMode = lockMode;
+            ActiveLockSalt = null;
+            ActiveLockHash = null;
+            ActiveAnimalChoices = [];
+            AllowPublicLinkOnRequest = allowPublicLink;
+            HasRuleMismatchWarning = false;
+
+            _members.Clear();
+            _members.Add(new SquadMember
+            {
+                Slot = 1,
+                Label = string.IsNullOrWhiteSpace(leaderLabel) ? "Party Leader" : leaderLabel.Trim(),
+                Role = "LEADER",
+                AccentColorHex = "#D9B35F"
+            });
+            _members.Add(new SquadMember
+            {
+                Slot = 2,
+                ClientId = memberClientId ?? string.Empty,
+                DiscordUserId = memberDiscordUserId,
+                Label = string.IsNullOrWhiteSpace(memberLabel) ? "Teammate" : memberLabel.Trim(),
+                Role = "MEMBER",
+                AccentColorHex = memberAccentColorHex,
+                AvatarUrl = memberAvatarUrl,
+                PingByDatacenter = memberPings != null
+                    ? new Dictionary<string, double>(memberPings, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+            });
+        }
+
+        bool dbMatches = string.Equals(remoteDbVersion, localDb.DbVersion, StringComparison.OrdinalIgnoreCase);
+        return new SquadImportResult(cleanRoom, remoteDbVersion, acceptedBlocks, dbMatches, lockMode, allowPublicLink, roomToken);
     }
 
     public static SquadCodeInspection InspectShareCode(string rawCodeOrUri)
@@ -289,11 +555,15 @@ public sealed class SquadConfigCodec
         lock (_lock)
         {
             IsActive = true;
+            IsLocalLeader = false;
             RoomId = payload.RoomId;
             RoomToken = resolvedToken;
             ShareCode = cleanCode;
             ShareUri = $"lightwatch://sync/v1/{cleanCode}";
             ActiveLockMode = mode;
+            ActiveLockSalt = payload.LockSalt;
+            ActiveLockHash = payload.LockHash;
+            ActiveAnimalChoices = [];
             AllowPublicLinkOnRequest = payload.AllowPublicLink;
             HasRuleMismatchWarning = false;
 
@@ -437,11 +707,15 @@ public sealed class SquadConfigCodec
         lock (_lock)
         {
             IsActive = false;
+            IsLocalLeader = false;
             RoomId = null;
             RoomToken = null;
             ShareCode = null;
             ShareUri = null;
             ActiveLockMode = PartyLockMode.None;
+            ActiveLockSalt = null;
+            ActiveLockHash = null;
+            ActiveAnimalChoices = [];
             AllowPublicLinkOnRequest = false;
             HasRuleMismatchWarning = false;
             _members.Clear();
@@ -470,7 +744,7 @@ public sealed class SquadConfigCodec
         string clean = ExtractCleanCode(rawCodeOrUri);
         if (!clean.StartsWith("LW1-", StringComparison.OrdinalIgnoreCase))
         {
-            throw new FormatException("Invite code must start with LW1- or lightwatch://sync/v1/.");
+            throw new FormatException("Invite code must start with LW1- or be a 6-character party code.");
         }
 
         string body = clean[4..];

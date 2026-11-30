@@ -1,10 +1,7 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Views/SettingsPage.xaml.cs
-// Purpose: Phase 2.3 SettingsPage code-behind — wires AudioCueMode, Minimize to Tray,
-//          Startup Restore Prompt, Replay Onboarding Tutorial, Reset to Safe Defaults,
-//          Relay Containment, Resource Caps, Click-to-Rebind Hotkeys, and Cloud + DB Sync.
+// Purpose: Streamlined SettingsPage code-behind (Hotkeys moved to HotkeysPage;
+//          Server Profiles moved to DashboardPage's full Profile Manager).
 
-using System.Collections.ObjectModel;
-using CommunityToolkit.Mvvm.ComponentModel;
 using LightWatch.Core.Models;
 using LightWatch.Core.Native;
 using LightWatch.Core.Network;
@@ -14,50 +11,27 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace LightWatch.App.Views;
 
-public sealed class HotkeyRowItem : ObservableObject
-{
-    private string _keyLabel = string.Empty;
-
-    public string Action { get; init; } = string.Empty;
-    public string FriendlyName { get; init; } = string.Empty;
-    public string Description { get; init; } = string.Empty;
-
-    public string KeyLabel
-    {
-        get => _keyLabel;
-        set => SetProperty(ref _keyLabel, value);
-    }
-}
-
 public sealed partial class SettingsPage : Page
 {
-    private readonly ObservableCollection<HotkeyRowItem> _hotkeyRows = new();
     private bool _isInitializing = true;
 
     public SettingsPage()
     {
         InitializeComponent();
-        HotkeysItemsControl.ItemsSource = _hotkeyRows;
-
         LoadSettingsIntoUi();
         _isInitializing = false;
-
-        Unloaded += (_, _) => App.Runtime.Hotkeys.CancelCapture();
     }
 
     private void LoadSettingsIntoUi()
     {
         AppSettings s = App.Runtime.Settings;
 
-        // Engine & Relay Protection
         StrictRelayToggle.IsOn = s.StrictRelayContainment;
         AdvancedLogToggle.IsOn = s.AdvancedLogMode;
         RefreshDynamicBlocksStatus();
 
-        // Backdrop
         SelectComboByContent(BackdropComboBox, s.BackdropStyle);
 
-        // Performance, Tray, Restore Prompt, Resource Caps & Startup
         MinimizeToTrayToggle.IsOn = s.MinimizeToTray;
         RestorePromptToggle.IsOn = s.PromptRestoreLastBlockersOnLaunch && !s.AutoRestoreLastBlockers.HasValue;
         StartupToggle.IsOn = StartupTaskService.IsStartupEnabled();
@@ -67,21 +41,11 @@ public sealed partial class SettingsPage : Page
         AutoArmToggle.IsOn = s.AutoArmOnOverwatchLaunch;
         RefreshResourceStatus();
 
-        // Audio
         AudioCuesToggle.IsOn = s.AudioFeedbackEnabled;
         SelectComboByContent(AudioCueModeCombo, s.AudioCueMode);
         AudioVolumeSlider.Value = Math.Round(Math.Clamp(s.AudioVolume, 0.0, 1.0) * 100.0);
         AudioVolumeLabel.Text = $"{(int)AudioVolumeSlider.Value}%";
 
-        // 3 Profiles
-        Profile1NameBox.Text = s.Profiles.FirstOrDefault(p => p.Slot == 1)?.Name ?? "East Asia";
-        Profile2NameBox.Text = s.Profiles.FirstOrDefault(p => p.Slot == 2)?.Name ?? "EU Ranked";
-        Profile3NameBox.Text = s.Profiles.FirstOrDefault(p => p.Slot == 3)?.Name ?? "Custom";
-
-        int defaultSlot = s.Profiles.FirstOrDefault(p => p.IsDefaultOnLaunch)?.Slot ?? 0;
-        DefaultLaunchProfileCombo.SelectedIndex = defaultSlot is >= 1 and <= 3 ? defaultSlot : 0;
-
-        LoadHotkeyRows();
         RefreshPathsAndDbSummary();
     }
 
@@ -120,45 +84,6 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void LoadHotkeyRows()
-    {
-        _hotkeyRows.Clear();
-        IReadOnlyList<HotkeyBinding> active = App.Runtime.Hotkeys.GetActiveBindingsSnapshot();
-
-        (string Action, string Name, string Desc)[] displayOrder =
-        [
-            ("PANIC_DISCONNECT", "Panic Reset", "Flushes all blocks immediately and resets servers to Default"),
-            ("RECONNECT", "Reconnect Last Profile", "Restores the server profile active before Panic Reset"),
-            ("PROFILE_1", "Activate Profile 1", "Applies or toggles Profile 1 (supports Numpad)"),
-            ("PROFILE_2", "Activate Profile 2", "Applies or toggles Profile 2 (supports Numpad)"),
-            ("PROFILE_3", "Activate Profile 3", "Applies or toggles Profile 3 (supports Numpad)"),
-            ("UPVOTE", "Upvote Match Server", "Confirms the server you're playing on"),
-            ("DOWNVOTE", "Downvote / Flag Server", "Flags a mismatched server to tag after the game"),
-            ("MODE_COMPETITIVE", "Mode: Competitive", "Tags live matches as Competitive (supports Numpad)"),
-            ("MODE_QUICKPLAY", "Mode: QuickPlay", "Tags live matches as QuickPlay (supports Numpad)"),
-            ("MODE_ARCADE", "Mode: Arcade", "Tags live matches as Arcade (supports Numpad)"),
-            ("MODE_CUSTOM", "Mode: Custom", "Tags live matches as Custom (supports Numpad)"),
-            ("NEW_IP_TAG_1", "New Server Popup: Pick #1", "Active ONLY while New Server popup is visible"),
-            ("NEW_IP_TAG_2", "New Server Popup: Pick #2", "Active ONLY while New Server popup is visible"),
-            ("NEW_IP_TAG_3", "New Server Popup: Pick #3", "Active ONLY while New Server popup is visible"),
-            ("NEW_IP_TAG_4", "New Server Popup: Pick #4", "Active ONLY while New Server popup is visible"),
-            ("NEW_IP_NONE", "New Server Popup: None / Next Guesses", "Active ONLY while New Server popup is visible")
-        ];
-
-        var byAction = active.ToDictionary(b => b.Action, StringComparer.OrdinalIgnoreCase);
-        foreach ((string action, string name, string desc) in displayOrder)
-        {
-            string label = byAction.TryGetValue(action, out HotkeyBinding? b) ? b.DisplayLabel : "Unbound";
-            _hotkeyRows.Add(new HotkeyRowItem
-            {
-                Action = action,
-                FriendlyName = name,
-                Description = desc,
-                KeyLabel = label
-            });
-        }
-    }
-
     private void RefreshPathsAndDbSummary()
     {
         DetectedOwPathsText.Text = App.Runtime.OverwatchExePaths.Count > 0
@@ -167,10 +92,15 @@ public sealed partial class SettingsPage : Page
 
         int totalCidrs = App.Runtime.Database.Datacenters.Sum(d => d.CidrsV4.Count + d.CidrsV6.Count);
         string cloudNote = App.Runtime.LastCloudSync != null
-            ? (App.Runtime.LastCloudSync.Success ? "Cloud Feeds Active" : "Local Cache")
+            ? (App.Runtime.LastCloudSync.Success ? "Cloud + LWS Active" : "Local Cache")
             : "Syncing...";
 
         DbInfoText.Text = $"Version: {App.Runtime.Database.DbVersion}  •  Servers: {App.Runtime.Database.Datacenters.Count}  •  Loaded Prefixes: {totalCidrs} ({cloudNote})";
+    }
+
+    private void OnOpenHotkeysClick(object sender, RoutedEventArgs e)
+    {
+        App.MainWindowInstance?.NavigateToHotkeys();
     }
 
     private void OnStrictRelayToggled(object sender, RoutedEventArgs e)
@@ -281,67 +211,6 @@ public sealed partial class SettingsPage : Page
         App.Runtime.PlaySemanticCue("server_confirmed", "chime_confirm", forcePlay: true);
     }
 
-    private void OnSaveProfilesClick(object sender, RoutedEventArgs e)
-    {
-        UpdateProfileName(1, Profile1NameBox.Text, "East Asia");
-        UpdateProfileName(2, Profile2NameBox.Text, "EU Ranked");
-        UpdateProfileName(3, Profile3NameBox.Text, "Custom");
-
-        int selectedIdx = DefaultLaunchProfileCombo.SelectedIndex;
-        App.Runtime.SetDefaultLaunchProfile(selectedIdx is >= 1 and <= 3 ? selectedIdx : null);
-        App.Runtime.SaveSettings();
-
-        ProfileSaveStatusText.Text = "Saved profile names and launch default.";
-    }
-
-    private static void UpdateProfileName(int slot, string rawName, string fallback)
-    {
-        ServerProfile? prof = App.Runtime.Settings.Profiles.FirstOrDefault(p => p.Slot == slot);
-        if (prof != null)
-        {
-            prof.Name = string.IsNullOrWhiteSpace(rawName) ? fallback : rawName.Trim();
-        }
-    }
-
-    private void OnRebindHotkeyClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string action }) return;
-
-        HotkeyRowItem? row = _hotkeyRows.FirstOrDefault(r => r.Action == action);
-        if (row == null) return;
-
-        row.KeyLabel = "Press modifier + key...";
-        App.Runtime.Hotkeys.BeginCaptureNextBinding(captured =>
-        {
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                bool isContextNewIp = action.StartsWith("NEW_IP_", StringComparison.OrdinalIgnoreCase);
-                captured.Action = action;
-                captured.ContextOnlyNewIp = isContextNewIp;
-
-                List<HotkeyBinding> current = App.Runtime.Hotkeys.GetActiveBindingsSnapshot().ToList();
-                int idx = current.FindIndex(b => b.Action.Equals(action, StringComparison.OrdinalIgnoreCase));
-                if (idx >= 0) current[idx] = captured;
-                else current.Add(captured);
-
-                App.Runtime.Settings.CustomHotkeys = current;
-                App.Runtime.Hotkeys.SetBindings(current);
-                App.Runtime.SaveSettings();
-
-                row.KeyLabel = captured.DisplayLabel;
-            });
-        });
-    }
-
-    private void OnResetHotkeysClick(object sender, RoutedEventArgs e)
-    {
-        App.Runtime.Hotkeys.CancelCapture();
-        App.Runtime.Settings.CustomHotkeys = RawInputHotkeyListener.GetDefaultBindings();
-        App.Runtime.Hotkeys.SetBindings(App.Runtime.Settings.CustomHotkeys);
-        App.Runtime.SaveSettings();
-        LoadHotkeyRows();
-    }
-
     private void OnAddCustomPathClick(object sender, RoutedEventArgs e)
     {
         string path = CustomOwPathBox.Text.Trim().Trim('"');
@@ -367,7 +236,7 @@ public sealed partial class SettingsPage : Page
     private async void OnForceSyncDbClick(object sender, RoutedEventArgs e)
     {
         ForceSyncDbButton.IsEnabled = false;
-        DbSyncStatusText.Text = "Syncing official Google Cloud, AWS & LightWatch feeds...";
+        DbSyncStatusText.Text = "Syncing official Google Cloud, AWS & LWS reliability feeds...";
         try
         {
             DatabaseSyncResult res = await App.Runtime.SyncDatabaseAsync();
@@ -393,7 +262,7 @@ public sealed partial class SettingsPage : Page
         _isInitializing = false;
         App.MainWindowInstance?.ApplyBackdropStyle(App.Runtime.Settings.BackdropStyle);
 
-        RecoveryStatusText.Text = "Restored LightWatch to safe factory defaults (local match & party history preserved).";
+        RecoveryStatusText.Text = "Restored LightWatch to safe factory defaults (local match & squad history preserved).";
         RecoveryStatusText.Visibility = Visibility.Visible;
     }
 }

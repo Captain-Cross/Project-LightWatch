@@ -225,7 +225,7 @@ public sealed class RawInputHotkeyListener : IDisposable
             var overrides = customBindings.ToDictionary(b => b.Action, StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < defaults.Count; i++)
             {
-                if (overrides.TryGetValue(defaults[i].Action, out HotkeyBinding? custom) && custom.VKey != 0)
+                if (overrides.TryGetValue(defaults[i].Action, out HotkeyBinding? custom) && (custom.VKey != 0 || string.Equals(custom.DisplayLabel, "Unbound", StringComparison.OrdinalIgnoreCase)))
                 {
                     defaults[i] = custom;
                 }
@@ -266,6 +266,7 @@ public sealed class RawInputHotkeyListener : IDisposable
 
         foreach (HotkeyBinding b in ordered)
         {
+            if (b.VKey == 0) continue;
             if (b.ContextOnlyNewIp && !_isNewIpPromptActive) continue;
 
             bool keyMatches = b.VKey == vKey || (b.AllowNumpadAlias && b.VKey == normalizedKey);

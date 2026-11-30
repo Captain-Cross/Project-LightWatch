@@ -67,7 +67,7 @@ public sealed class ServerDatabaseService
                 if (loaded != null)
                 {
                     bool migrated = false;
-                    if (loaded.Profiles == null || loaded.Profiles.Count < 3)
+                    if (loaded.Profiles == null || loaded.Profiles.Count == 0)
                     {
                         loaded.Profiles = AppSettings.CreateDefaultProfiles();
                         migrated = true;
@@ -281,5 +281,29 @@ public sealed class ServerDatabaseService
                 }
             }
         }
+    }
+
+    public static int MergeCommunityReliability(
+        ServerDatabase db,
+        IReadOnlyDictionary<string, LightWatch.Core.Squad.DatacenterReliabilityStats> statsByCode)
+    {
+        int updated = 0;
+        foreach (DatacenterEntry dc in db.Datacenters)
+        {
+            if (statsByCode.TryGetValue(dc.Code, out var st))
+            {
+                dc.CommunityUpvotes = st.Upvotes;
+                dc.CommunityDownvotes = st.Downvotes;
+                dc.CommunityLeaks = st.Leaks;
+                dc.ReliabilityScore = st.ReliabilityScore;
+                dc.ConfidenceScore = Math.Round(st.ReliabilityScore / 100.0, 2);
+                updated++;
+            }
+            else if (dc.ReliabilityScore <= 0)
+            {
+                dc.ReliabilityScore = (int)Math.Round(Math.Clamp(dc.ConfidenceScore, 0.0, 1.0) * 100.0);
+            }
+        }
+        return updated;
     }
 }

@@ -1,0 +1,90 @@
+<!-- File: Project-LightWatch-App/src/LightWatch.App/Views/HotkeysPage.xaml -->
+<!-- Purpose: Dedicated Hotkeys view (above Settings) with Exclusive Fullscreen Raw Input -->
+<!--          capture, duplicate conflict detection, per-action Unbind, and Reset Defaults. -->
+<Page
+    x:Class="LightWatch.App.Views.HotkeysPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:LightWatch.App.Views">
+
+    <ScrollViewer>
+        <StackPanel Spacing="14" Padding="0,0,8,48">
+
+            <Border Style="{StaticResource LwCardBorderStyle}">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Spacing="3">
+                        <TextBlock Text="In-Game Hotkeys" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                        <TextBlock Text="Works inside Exclusive Fullscreen Overwatch via Win32 Raw Input (AltGr-safe, top-row &amp; Numpad keys supported). Click any shortcut to rebind, or Clear to disable it." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+                    </StackPanel>
+
+                    <Button Grid.Column="1" Content="Reset All Defaults" Click="OnResetHotkeysClick" CornerRadius="8" Padding="14,7" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <!-- Duplicate Keybind Warning Banner -->
+            <InfoBar
+                x:Name="ConflictInfoBar"
+                IsOpen="False"
+                IsClosable="True"
+                Severity="Warning"
+                Title="Shortcut Conflict" />
+
+            <!-- Hotkey Bindings Table -->
+            <Border Style="{StaticResource LwCardBorderStyle}">
+                <ItemsControl x:Name="HotkeysItemsControl">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="views:HotkeyRowItem">
+                            <Border CornerRadius="8" Padding="12,8" Margin="0,3" Background="#20141E2F" BorderBrush="#2664748B" BorderThickness="1">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock Text="{x:Bind FriendlyName}" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                                            <Border CornerRadius="5" Padding="6,1" Background="#2428C8FF" Visibility="{x:Bind ContextBadgeVisibility}">
+                                                <TextBlock Text="POPUP ONLY" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource LwHardLightCyanGlowBrush}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="{x:Bind Description}" FontSize="11.5" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+                                    </StackPanel>
+
+                                    <Button
+                                        Grid.Column="1"
+                                        Content="{x:Bind KeyLabel, Mode=OneWay}"
+                                        Tag="{x:Bind Action}"
+                                        Click="OnRebindHotkeyClick"
+                                        MinWidth="185"
+                                        CornerRadius="7"
+                                        FontFamily="Cascadia Mono, Consolas"
+                                        FontSize="12"
+                                        FontWeight="SemiBold"
+                                        VerticalAlignment="Center" />
+
+                                    <Button
+                                        Grid.Column="2"
+                                        Tag="{x:Bind Action}"
+                                        Click="OnClearHotkeyClick"
+                                        CornerRadius="7"
+                                        Padding="10,6"
+                                        ToolTipService.ToolTip="Unbind this shortcut"
+                                        VerticalAlignment="Center">
+                                        <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{StaticResource LwCoolSteelBrush}" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

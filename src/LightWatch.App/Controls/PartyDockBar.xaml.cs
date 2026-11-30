@@ -1,6 +1,6 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Controls/PartyDockBar.xaml.cs
-// Purpose: Updates the Overwatch-style bottom PartyDockBar with live Cloudflare roster
-//          members, color-coded rings, lock status badge, and Predicted Match Server math.
+// Purpose: Updates PartyDockBar with live LWS roster, real Discord circular avatars,
+//          live relay pill, Predicted Match Server, and Leader Disband vs. Member Leave.
 
 using System.Collections.ObjectModel;
 using LightWatch.Core.Models;
@@ -9,6 +9,7 @@ using LightWatch.Core.Squad;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.UI;
 
 namespace LightWatch.App.Controls;
@@ -18,6 +19,8 @@ public sealed class PartyAvatarItem
     public string DisplayName { get; init; } = string.Empty;
     public string Initials { get; init; } = "T";
     public string RoleLabel { get; init; } = "Member";
+    public ImageSource? AvatarSource { get; init; }
+    public Visibility AvatarVisibility { get; init; } = Visibility.Collapsed;
     public SolidColorBrush RingBrush { get; init; } = new(Color.FromArgb(255, 40, 200, 255));
     public SolidColorBrush AvatarBgBrush { get; init; } = new(Color.FromArgb(42, 40, 200, 255));
 }
@@ -49,34 +52,73 @@ public sealed partial class PartyDockBar : UserControl
         foreach (SquadMember m in members)
         {
             bool isLeader = string.Equals(m.Role, "LEADER", StringComparison.OrdinalIgnoreCase);
-            string name = string.IsNullOrWhiteSpace(m.Label) ? $"Teammate {genericIdx++}" : m.Label;
+            string name = string.IsNullOrWhiteSpace(m.Label) ? "Teammate " + (genericIdx++) : m.Label;
             string initials = name.Length >= 2 ? name[..2].ToUpperInvariant() : name.ToUpperInvariant();
 
             Color ringColor = ParseHexColor(
                 m.AccentColorHex,
                 isLeader ? Color.FromArgb(255, 217, 179, 95) : Color.FromArgb(255, 40, 200, 255));
 
+            ImageSource? avatarImg = null;
+            if (!string.IsNullOrWhiteSpace(m.AvatarUrl))
+            {
+                try { avatarImg = new BitmapImage(new Uri(m.AvatarUrl)); } catch { }
+            }
+
             _items.Add(new PartyAvatarItem
             {
                 DisplayName = name,
                 Initials = initials,
-                RoleLabel = isLeader ? "Leader" : "Party",
+                RoleLabel = isLeader ? "Leader" : "Squad",
+                AvatarSource = avatarImg,
+                AvatarVisibility = avatarImg != null ? Visibility.Visible : Visibility.Collapsed,
                 RingBrush = new SolidColorBrush(ringColor),
                 AvatarBgBrush = new SolidColorBrush(Color.FromArgb(48, ringColor.R, ringColor.G, ringColor.B))
             });
         }
 
+        string shortTag = !string.IsNullOrWhiteSpace(codec.DisplayShortCode) ? " • " + codec.DisplayShortCode : string.Empty;
         string lockTag = codec.ActiveLockMode switch
         {
-            PartyLockMode.Passcode => "PARTY • PASSCODE",
-            PartyLockMode.AnimalPicture => "PARTY • ANIMAL LOCK",
-            _ => "PARTY"
+            PartyLockMode.Passcode      => "SQUAD" + shortTag + " • PASSCODE",
+            PartyLockMode.AnimalPicture => "SQUAD" + shortTag + " • ANIMAL LOCK",
+            _                           => "SQUAD" + shortTag
         };
         PartyBadgeHeader.Text = lockTag;
-        PartyCountText.Text = $"{members.Count} / {SquadConfigCodec.MaxSquadSize}";
+        PartyCountText.Text = string.Format("{0} / {1}", members.Count, SquadConfigCodec.MaxSquadSize);
+
+        // Role-aware button: Disband (Leader, crimson) vs. Leave (Member)
+        if (codec.IsLocalLeader)
+        {
+            DockLeaveOrDisbandBtn.Content = "Disband";
+            DockLeaveOrDisbandBtn.Background = new SolidColorBrush(Color.FromArgb(65, 239, 68, 68));
+            DockLeaveOrDisbandBtn.BorderBrush = new SolidColorBrush(Color.FromArgb(165, 239, 68, 68));
+            DockLeaveOrDisbandBtn.Foreground = new SolidColorBrush(Color.FromArgb(255, 252, 165, 165));
+        }
+        else
+        {
+            DockLeaveOrDisbandBtn.Content = "Leave";
+            DockLeaveOrDisbandBtn.Background = new SolidColorBrush(Color.FromArgb(45, 100, 116, 139));
+            DockLeaveOrDisbandBtn.BorderBrush = new SolidColorBrush(Color.FromArgb(85, 100, 116, 139));
+            DockLeaveOrDisbandBtn.Foreground = new SolidColorBrush(Color.FromArgb(255, 244, 241, 234));
+        }
+
+        RelayConnectionState conn = App.Runtime.LiveRelay.ConnectionState;
+        if (conn == RelayConnectionState.Connected)
+        {
+            DockRelayText.Text = "LIVE";
+            DockRelayText.Foreground = new SolidColorBrush(Color.FromArgb(255, 134, 239, 172));
+            DockRelayPill.Background = new SolidColorBrush(Color.FromArgb(45, 34, 197, 94));
+        }
+        else
+        {
+            DockRelayText.Text = "SYNCING";
+            DockRelayText.Foreground = new SolidColorBrush(Color.FromArgb(255, 253, 224, 71));
+            DockRelayPill.Background = new SolidColorBrush(Color.FromArgb(45, 245, 158, 11));
+        }
 
         List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(
-            App.Runtime.Database, App.Runtime.Settings.ServerStates);
+            App.Runtime.Database, App.Runtime.GetServerStatesSnapshot());
 
         PartyServerPrediction? pred = codec.PredictPartyMatchServer(
             App.Runtime.Database,
@@ -84,18 +126,25 @@ public sealed partial class PartyDockBar : UserControl
             App.Runtime.GetLocalPingSnapshot());
 
         PredictedServerText.Text = pred != null
-            ? $"Likely Match Server: {pred.DisplayName} ({pred.DatacenterCode.ToUpperInvariant()}) • Avg {pred.GroupAvgPingMs:0} ms • Max {pred.GroupMaxPingMs:0} ms"
+            ? string.Format("Likely Match Server: {0} ({1}) • Avg {2:0} ms • Max {3:0} ms", pred.DisplayName, pred.DatacenterCode.ToUpperInvariant(), pred.GroupAvgPingMs, pred.GroupMaxPingMs)
             : "Likely Match Server: Run Test Ping on Servers tab to predict";
 
         MismatchWarningPill.Visibility = codec.HasRuleMismatchWarning ? Visibility.Visible : Visibility.Collapsed;
         PartyDockRoot.Visibility = members.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnLeavePartyClick(object sender, RoutedEventArgs e)
+    private async void OnLeavePartyClick(object sender, RoutedEventArgs e)
     {
-        App.Runtime.SquadCodec.LeaveSquad();
-        _ = App.Runtime.DisconnectLivePartyAsync();
-        App.Runtime.NotifyPartyActivity("LEFT PARTY", "Returned to solo play.");
+        if (App.Runtime.SquadCodec.IsLocalLeader)
+        {
+            await App.Runtime.DisbandSquadAsync();
+        }
+        else
+        {
+            App.Runtime.SquadCodec.LeaveSquad();
+            _ = App.Runtime.DisconnectLivePartyAsync();
+            App.Runtime.NotifyPartyActivity("LEFT SQUAD", "Returned to solo play.");
+        }
     }
 
     public static Color ParseHexColor(string? hex, Color fallback)

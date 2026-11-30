@@ -1,7 +1,6 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Audio/AudioCueService.cs
-// Purpose: Zero-latency local WAV voice & UI cue engine. Preloads Assets/Audio/*.wav into RAM,
-//          applies in-memory 16-bit PCM volume scaling, and fires via Shared-Mode winmm PlaySoundW
-//          (sub-5ms latency, never takes Exclusive Mode from Overwatch or Discord).
+// Purpose: Zero-latency local WAV voice & UI cue engine with per-volume scaled PCM caching
+//          (zero per-trigger allocations) over Shared-Mode winmm PlaySoundW.
 
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
@@ -22,7 +21,9 @@ public sealed class AudioCueService : IDisposable
     private static extern bool PlaySound(IntPtr pszSound, IntPtr hmod, uint fdwSound);
 
     private readonly ConcurrentDictionary<string, byte[]> _wavCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte[]> _scaledCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _playLock = new();
+    private int _cachedVolumePercent = -1;
     private GCHandle _activeHandle;
     private bool _hasActiveHandle;
     private bool _disposed;
@@ -32,6 +33,7 @@ public sealed class AudioCueService : IDisposable
     public int PreloadDirectory(string audioDirectory)
     {
         _wavCache.Clear();
+        _scaledCache.Clear();
         if (string.IsNullOrWhiteSpace(audioDirectory) || !Directory.Exists(audioDirectory))
         {
             return 0;
@@ -60,7 +62,6 @@ public sealed class AudioCueService : IDisposable
 
         if (!_wavCache.TryGetValue(cueKey, out byte[]? rawWav))
         {
-            // Fallback tone if local WAVs have not been generated yet
             string fallbackAction = cueKey.ToLowerInvariant() switch
             {
                 "panic" => "PANIC_DISCONNECT",
@@ -74,7 +75,23 @@ public sealed class AudioCueService : IDisposable
         }
 
         double clampedVol = Math.Clamp(volume, 0.0, 1.0);
-        byte[] playbackBuffer = clampedVol >= 0.99 ? rawWav : ScalePcm16Wav(rawWav, clampedVol);
+        int volPct = (int)Math.Round(clampedVol * 100.0);
+
+        byte[] playbackBuffer;
+        if (volPct >= 99)
+        {
+            playbackBuffer = rawWav;
+        }
+        else
+        {
+            if (Volatile.Read(ref _cachedVolumePercent) != volPct)
+            {
+                _scaledCache.Clear();
+                Volatile.Write(ref _cachedVolumePercent, volPct);
+            }
+
+            playbackBuffer = _scaledCache.GetOrAdd(cueKey, _ => ScalePcm16Wav(rawWav, clampedVol));
+        }
 
         ThreadPool.QueueUserWorkItem(_ =>
         {
@@ -82,7 +99,6 @@ public sealed class AudioCueService : IDisposable
             {
                 if (_disposed) return;
 
-                // Stop any currently playing cue before releasing its pinned handle
                 PlaySound(IntPtr.Zero, IntPtr.Zero, 0);
                 ReleaseActiveHandleInternal();
 
@@ -93,9 +109,6 @@ public sealed class AudioCueService : IDisposable
         });
     }
 
-    /// <summary>
-    /// Scales standard 16-bit PCM WAV sample data in memory without altering headers.
-    /// </summary>
     public static byte[] ScalePcm16Wav(byte[] wavBytes, double volume)
     {
         if (wavBytes.Length < 44) return wavBytes;
@@ -105,7 +118,6 @@ public sealed class AudioCueService : IDisposable
             return wavBytes;
         }
 
-        // Verify PCM format (1) and 16 bits per sample
         short audioFormat = BitConverter.ToInt16(wavBytes, 20);
         short bitsPerSample = BitConverter.ToInt16(wavBytes, 34);
         if (audioFormat != 1 || bitsPerSample != 16) return wavBytes;

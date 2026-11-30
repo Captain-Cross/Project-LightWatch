@@ -1,6 +1,6 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Views/MatchesPage.xaml.cs
-// Purpose: MatchesPage code-behind — switches between Current Session and indefinite All-Time
-//          local history, powers 1-click Copy for Discord recap, and runs AutoSuggestBox autofill.
+// Purpose: MatchesPage code-behind — Session vs. All-Time toggle, clickable Squad Teammates
+//          jump into Discord Team-Up History, Discord recap copy, and AutoSuggestBox tagging.
 
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -16,11 +16,14 @@ namespace LightWatch.App.Views;
 
 public sealed class MatchRowItem
 {
+    public string RoomId { get; init; } = string.Empty;
     public string StartLocal { get; init; } = string.Empty;
     public string Datacenter { get; init; } = string.Empty;
     public string Endpoint { get; init; } = string.Empty;
     public string Mode { get; init; } = string.Empty;
     public string TeammatesText { get; init; } = "Solo";
+    public Visibility SoloTextVisibility { get; init; } = Visibility.Visible;
+    public Visibility TeammatesButtonVisibility { get; init; } = Visibility.Collapsed;
     public string DurationText { get; init; } = string.Empty;
     public string FeedbackText { get; init; } = "Logged";
 }
@@ -106,6 +109,12 @@ public sealed partial class MatchesPage : Page
 
     private void OnRefreshClick(object sender, RoutedEventArgs e) => RefreshAll();
 
+    private void OnMatchTeammatesClick(object sender, RoutedEventArgs e)
+    {
+        string? roomId = (sender as Button)?.Tag as string;
+        App.MainWindowInstance?.NavigateToDiscordHistory(roomId);
+    }
+
     private void OnShowSessionScopeClick(object sender, RoutedEventArgs e)
     {
         _showAllTimeHistory = false;
@@ -144,7 +153,7 @@ public sealed partial class MatchesPage : Page
             source,
             scopeTitle,
             App.Runtime.Database,
-            App.Runtime.Settings.ServerStates,
+            App.Runtime.GetServerStatesSnapshot(),
             App.Runtime.Settings.StrictRelayContainment);
 
         var pkg = new DataPackage();
@@ -171,17 +180,14 @@ public sealed partial class MatchesPage : Page
         sender.ItemsSource = matches
             .OrderBy(dc => dc.Code.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ThenBy(dc => dc.Code)
-            .Select(dc => $"{dc.Code} — {dc.DisplayName}")
+            .Select(dc => dc.Code + " — " + dc.DisplayName)
             .Take(8)
             .ToList();
     }
 
     private void OnServerSuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
     {
-        if (args.SelectedItem is string label)
-        {
-            sender.Text = ExtractCodeFromInput(label);
-        }
+        if (args.SelectedItem is string label) sender.Text = ExtractCodeFromInput(label);
     }
 
     private async void OnServerSuggestQuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
@@ -207,7 +213,7 @@ public sealed partial class MatchesPage : Page
         if (active != null)
         {
             string route = active.IsRelayedConnection ? " • Relayed" : string.Empty;
-            LiveMatchSummaryText.Text = $"LIVE: {active.DisplayName} ({active.DetectedDatacenter.ToUpperInvariant()}){route} • {active.GameModeTag}";
+            LiveMatchSummaryText.Text = string.Format("LIVE: {0} ({1}){2} • {3}", active.DisplayName, active.DetectedDatacenter.ToUpperInvariant(), route, active.GameModeTag);
         }
         else
         {
@@ -223,14 +229,17 @@ public sealed partial class MatchesPage : Page
                 .GroupBy(m => m.DetectedDatacenter.ToUpperInvariant())
                 .OrderByDescending(g => g.Count())
                 .Take(6)
-                .Select(g => $"{g.Key}: {g.Count()}"))
+                .Select(g => g.Key + ": " + g.Count()))
             : "No completed matches yet";
 
         string label = _showAllTimeHistory ? "All-Time Local Matches" : "Games This Session";
-        SessionBreakdownText.Text = $"{label}: {source.Count}   ({breakdown})";
-        AllTimeScopeBtn.Content = $"All-Time History ({App.Runtime.History.TotalMatchCount})";
+        SessionBreakdownText.Text = string.Format("{0}: {1}   ({2})", label, source.Count, breakdown);
+        AllTimeScopeBtn.Content = string.Format("All-Time History ({0})", App.Runtime.History.TotalMatchCount);
 
         _historyRows.Clear();
+        EmptyMatchesState.Visibility = source.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        MatchHistoryListView.Visibility = source.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
         foreach (MatchRecord m in source)
         {
             string feedback = m.UserFeedback switch
@@ -239,17 +248,19 @@ public sealed partial class MatchesPage : Page
                 "EXCLUDED_NONE" => "Excluded",
                 "DOWNVOTE" => string.IsNullOrWhiteSpace(m.UserConfirmedServerCode)
                     ? "Needs Tag"
-                    : $"Tagged: {m.UserConfirmedServerCode.ToUpperInvariant()}",
+                    : "Tagged: " + m.UserConfirmedServerCode.ToUpperInvariant(),
                 _ => "Logged"
             };
 
+            bool hasSquad = m.Teammates.Count > 0 || !string.IsNullOrWhiteSpace(m.RoomId);
             string teammates = m.Teammates.Count > 0
                 ? string.Join(", ", m.Teammates.Select(t => t.DisplayName))
-                : "Solo";
+                : (!string.IsNullOrWhiteSpace(m.RoomId) ? "Squad " + m.RoomId : "Solo");
 
             int mins = Math.Max(1, (int)Math.Round(m.DurationSeconds / 60.0));
             _historyRows.Add(new MatchRowItem
             {
+                RoomId = m.RoomId ?? string.Empty,
                 StartLocal = _showAllTimeHistory
                     ? m.StartUtc.ToLocalTime().ToString("MMM dd HH:mm")
                     : m.StartUtc.ToLocalTime().ToString("HH:mm"),
@@ -257,7 +268,9 @@ public sealed partial class MatchesPage : Page
                 Endpoint = m.RemoteIp,
                 Mode = m.GameModeTag,
                 TeammatesText = teammates,
-                DurationText = m.DurationSeconds < 60 ? $"{m.DurationSeconds:0}s" : $"{mins}m",
+                SoloTextVisibility = hasSquad ? Visibility.Collapsed : Visibility.Visible,
+                TeammatesButtonVisibility = hasSquad ? Visibility.Visible : Visibility.Collapsed,
+                DurationText = m.DurationSeconds < 60 ? string.Format("{0:0}s", m.DurationSeconds) : mins + "m",
                 FeedbackText = feedback
             });
         }
@@ -270,7 +283,7 @@ public sealed partial class MatchesPage : Page
                 _downvoteRows.Add(new PendingDownvoteItem
                 {
                     MatchId = dm.MatchId,
-                    Summary = $"{dm.RemoteIp} (Detected: {dm.DetectedDatacenter.ToUpperInvariant()} • {dm.GameModeTag})",
+                    Summary = string.Format("{0} (Detected: {1} • {2})", dm.RemoteIp, dm.DetectedDatacenter.ToUpperInvariant(), dm.GameModeTag),
                     Record = dm
                 });
             }
@@ -281,10 +294,7 @@ public sealed partial class MatchesPage : Page
 
     private async void OnConfirmDownvoteClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string matchId })
-        {
-            await ConfirmDownvoteByMatchIdAsync(matchId);
-        }
+        if (sender is Button { Tag: string matchId }) await ConfirmDownvoteByMatchIdAsync(matchId);
     }
 
     private async Task ConfirmDownvoteByMatchIdAsync(string matchId)
@@ -297,6 +307,9 @@ public sealed partial class MatchesPage : Page
 
         item.Record.UserConfirmedServerCode = actualCode;
         App.Runtime.PersistMatchUpdate(item.Record);
+        _ = App.Runtime.LiveRelay.SubmitServerFeedbackAsync(
+            item.Record.DetectedDatacenter, actualCode, item.Record.RemoteIp,
+            "TAG", item.Record.IsUnmappedIp, item.Record.BlockedDatacenterLeak);
 
         lock (App.Runtime.PendingDownvotes)
         {
@@ -306,7 +319,7 @@ public sealed partial class MatchesPage : Page
         App.Runtime.PlaySemanticCue("server_tagged", "chime_confirm");
         RefreshAll();
 
-        string traceKey = $"downvote_{actualCode}_{item.Record.RemoteIp}";
+        string traceKey = "downvote_" + actualCode + "_" + item.Record.RemoteIp;
         _ = await App.Runtime.Prober.RunLocalTracerouteAsync(traceKey, item.Record.RemoteIp);
     }
 }

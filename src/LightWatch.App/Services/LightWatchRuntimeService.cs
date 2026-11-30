@@ -1,8 +1,8 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Services/LightWatchRuntimeService.cs
-// Purpose: Central Phase 2.3/3.0 runtime orchestrator — integrates CloudRangeSyncService,
-//          BlizzardRelayService, ResourceGuardService, LiveLogService, LocalHistoryService,
-//          live Cloudflare WebSocketPartyRelayClient, semantic voice+chime audio modes,
-//          Stage-2 New-IP top-4 guesses, active-match & all-blocked safety guardrails.
+// Purpose: Central Pass D1 runtime orchestrator — thread-safe Settings access, Cloud + LWS
+//          ServerIntelHub reliability sync & zero-PII feedback, BlizzardRelayService (30m refresh),
+//          live Squad management (Disband/Kick/Promote/UpdateLock), TeamSpeak-style audio cues,
+//          progressive ping streaming, Stage-2 New-IP guesses, and non-blocking shutdown.
 
 using System.Net;
 using System.Net.Sockets;
@@ -42,11 +42,14 @@ public sealed class LightWatchRuntimeService : IDisposable
     private readonly ServerDatabaseService _dbService = new();
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly object _debounceLock = new();
+    private readonly object _settingsLock = new();
+    private readonly HashSet<string> _knownRosterClientIds = new(StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _wfpDebounceCts;
     private Task? _backgroundLoopTask;
     private bool _initialized;
     private bool _disposed;
+    private bool _rosterHydrated;
     private bool _wasOverwatchRunning;
     private bool _autoArmedThisLaunch;
     private bool _syncDeferredUntilMatchEnd;
@@ -54,6 +57,7 @@ public sealed class LightWatchRuntimeService : IDisposable
     private bool _midMatchPromptShownForActiveMatch;
     private DateTime _lastAutoSyncCheckUtc = DateTime.UtcNow;
     private DateTime _lastRamTrimCheckUtc = DateTime.UtcNow;
+    private DateTime _lastBnetRefreshUtc = DateTime.UtcNow;
     private DateTime _lastLocalPanicUtc = DateTime.MinValue;
 
     // Multi-downvote session recovery tracking
@@ -111,7 +115,10 @@ public sealed class LightWatchRuntimeService : IDisposable
     public event Action<int?>? ActiveProfileChanged;
     public event Action<string>? GameModeChanged;
     public event Action<MatchRecord?>? ActiveMatchChanged;
+    public event Action<ProbeResult>? ServerProbed;
     public event Action<LatencySweepReport>? SweepCompleted;
+    public event Action<RelayConnectionState>? RelayConnectionStateChanged;
+    public event Action? DiscordIdentityChanged;
     public event Action? PendingDownvotesChanged;
     public event Action? PartyRosterChanged;
     public event Action? DatabaseUpdated;
@@ -141,12 +148,15 @@ public sealed class LightWatchRuntimeService : IDisposable
             }
         }
 
-        if (Settings.ServerStates.Count > 0 && Settings.LastSessionServerStates.Count == 0)
+        lock (_settingsLock)
         {
-            Settings.LastSessionServerStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+            if (Settings.ServerStates.Count > 0 && Settings.LastSessionServerStates.Count == 0)
+            {
+                Settings.LastSessionServerStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+            }
+            Settings.ServerStates.Clear();
+            Settings.ActiveProfileSlot = null;
         }
-        Settings.ServerStates.Clear();
-        Settings.ActiveProfileSlot = null;
 
         int baselineMerged = CloudSync.ApplyCachedOrBaselineRanges(Database, CloudCachePath);
         MatchMonitor.CurrentGameModeTag = Settings.CurrentGameModeTag;
@@ -161,10 +171,37 @@ public sealed class LightWatchRuntimeService : IDisposable
     private void WireLiveRelayEvents()
     {
         LiveRelay.LogMessage += msg => Logs.Log("Party", msg);
+        LiveRelay.ConnectionStateChanged += state => RelayConnectionStateChanged?.Invoke(state);
 
         LiveRelay.RosterReceived += (members, hasMismatch) =>
         {
-            SquadCodec.ApplyRemoteRoster(members, hasMismatch);
+            var incomingIds = new HashSet<string>(
+                members.Select(m => m.ClientId).Where(c => !string.IsNullOrWhiteSpace(c)),
+                StringComparer.OrdinalIgnoreCase);
+
+            bool someoneJoined = false;
+            bool someoneLeft = false;
+            lock (_settingsLock)
+            {
+                if (_rosterHydrated)
+                {
+                    someoneJoined = incomingIds.Any(id =>
+                        !id.Equals(LiveRelay.LocalClientId, StringComparison.OrdinalIgnoreCase) &&
+                        !_knownRosterClientIds.Contains(id));
+                    someoneLeft = _knownRosterClientIds.Any(id =>
+                        !id.Equals(LiveRelay.LocalClientId, StringComparison.OrdinalIgnoreCase) &&
+                        !incomingIds.Contains(id));
+                }
+                _knownRosterClientIds.Clear();
+                foreach (string id in incomingIds) _knownRosterClientIds.Add(id);
+                _rosterHydrated = true;
+            }
+
+            SquadCodec.ApplyRemoteRoster(members, hasMismatch, LiveRelay.LocalClientId);
+
+            if (someoneJoined) PlaySemanticCue("teammate_joined", "chime_ts_join");
+            else if (someoneLeft) PlaySemanticCue("teammate_left", "chime_ts_leave");
+
             if (!string.IsNullOrWhiteSpace(SquadCodec.RoomId))
             {
                 PersistPartySession(new TeamUpHistoryEntry
@@ -178,21 +215,78 @@ public sealed class LightWatchRuntimeService : IDisposable
             PartyRosterChanged?.Invoke();
         };
 
+        LiveRelay.SquadDisbandedReceived += by =>
+        {
+            Logs.Log("Party", $"Squad disbanded by {by}.");
+            SquadCodec.LeaveSquad();
+            lock (_settingsLock) { _knownRosterClientIds.Clear(); _rosterHydrated = false; }
+            PartyRosterChanged?.Invoke();
+            PlaySemanticCue("squad_disbanded", "chime_ts_disband");
+            RaiseNotification(new InAppNotificationRequest
+            {
+                Trigger = NotificationTriggerType.PartyActivity,
+                Title = "SQUAD DISBANDED",
+                Subtitle = $"{by} disbanded the squad. You are back in solo play.",
+                AutoDismissMs = 4500
+            });
+        };
+
+        LiveRelay.KickedFromSquadReceived += by =>
+        {
+            Logs.Log("Party", $"Removed from squad by {by}.");
+            SquadCodec.LeaveSquad();
+            lock (_settingsLock) { _knownRosterClientIds.Clear(); _rosterHydrated = false; }
+            PartyRosterChanged?.Invoke();
+            PlaySemanticCue("kicked_from_squad", "chime_ts_disband");
+            RaiseNotification(new InAppNotificationRequest
+            {
+                Trigger = NotificationTriggerType.PartyActivity,
+                Title = "REMOVED FROM SQUAD",
+                Subtitle = $"{by} removed you from the squad.",
+                AutoDismissMs = 4500
+            });
+        };
+
+        LiveRelay.LeaderChangedReceived += (newCid, newName) =>
+        {
+            bool amNewLeader = string.Equals(newCid, LiveRelay.LocalClientId, StringComparison.OrdinalIgnoreCase);
+            Logs.Log("Party", $"Squad leadership transferred to {newName}.");
+            if (amNewLeader)
+            {
+                PlaySemanticCue("promoted_leader", "chime_confirm");
+                RaiseNotification(new InAppNotificationRequest
+                {
+                    Trigger = NotificationTriggerType.PartyActivity,
+                    Title = "YOU ARE SQUAD LEADER",
+                    Subtitle = "Leadership was transferred to you. You can now manage locks, members, and disband.",
+                    AutoDismissMs = 4500
+                });
+            }
+            PartyRosterChanged?.Invoke();
+        };
+
+        LiveRelay.AuthUpdatedReceived += (mode, allowPub, by) =>
+        {
+            SquadCodec.ApplyRemoteAuthMetadata(mode, allowPub);
+            Logs.Log("Party", $"{by} updated squad lock mode to {mode}.");
+            PartyRosterChanged?.Invoke();
+        };
+
         LiveRelay.RulesSyncReceived += (fromName, blockedCodes, _) =>
         {
-            List<string> localEffective = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+            List<string> localEffective = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, GetServerStatesSnapshot());
             var localSet = new HashSet<string>(localEffective, StringComparer.OrdinalIgnoreCase);
             var incomingSet = new HashSet<string>(blockedCodes, StringComparer.OrdinalIgnoreCase);
             if (localSet.SetEquals(incomingSet)) return;
 
-            Logs.Log("Party", $"{fromName} updated party server rules ({blockedCodes.Count} blocked server(s)).");
+            Logs.Log("Party", $"{fromName} updated squad server rules ({blockedCodes.Count} blocked server(s)).");
             PlaySemanticCue(null, "ow_party");
 
             RaiseNotification(new InAppNotificationRequest
             {
                 Trigger = NotificationTriggerType.PartyActivity,
-                Title = "PARTY RULES UPDATED",
-                Subtitle = $"{fromName} updated the party's server rules ({blockedCodes.Count} server(s) filtered). Sync yours now?",
+                Title = "SQUAD RULES UPDATED",
+                Subtitle = $"{fromName} updated the squad's server rules ({blockedCodes.Count} server(s) filtered). Sync yours now?",
                 RequiresResponse = true,
                 AutoDismissMs = 0,
                 Actions =
@@ -203,11 +297,14 @@ public sealed class LightWatchRuntimeService : IDisposable
                 OnActionSelected = key =>
                 {
                     if (key != "SYNC") return;
-                    Settings.ActiveProfileSlot = null;
-                    Settings.ServerStates.Clear();
-                    foreach (string code in blockedCodes)
+                    lock (_settingsLock)
                     {
-                        Settings.ServerStates[code] = ServerSelectionState.Blocked;
+                        Settings.ActiveProfileSlot = null;
+                        Settings.ServerStates.Clear();
+                        foreach (string code in blockedCodes)
+                        {
+                            Settings.ServerStates[code] = ServerSelectionState.Blocked;
+                        }
                     }
                     SaveSettings();
                     ArmBlockedDatacenters(blockedCodes, broadcastToParty: false);
@@ -220,20 +317,25 @@ public sealed class LightWatchRuntimeService : IDisposable
 
         LiveRelay.RemotePanicReceived += triggeredBy =>
         {
-            // Ignore our own panic echo bounced back from Cloudflare
             if ((DateTime.UtcNow - _lastLocalPanicUtc).TotalSeconds < 3.0) return;
 
             Logs.Log("Party", $"REMOTE PANIC RESET received from {triggeredBy} — flushing local WFP rules immediately.");
-            if (Settings.ServerStates.Count > 0)
+            lock (_settingsLock)
             {
-                _prePanicStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
-                _prePanicProfileSlot = Settings.ActiveProfileSlot;
+                if (Settings.ServerStates.Count > 0)
+                {
+                    _prePanicStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+                    _prePanicProfileSlot = Settings.ActiveProfileSlot;
+                }
             }
 
             WfpOperationResult res = Wfp.PanicUnblock();
             FilterState = "MONITOR_ONLY";
-            Settings.ServerStates.Clear();
-            Settings.ActiveProfileSlot = null;
+            lock (_settingsLock)
+            {
+                Settings.ServerStates.Clear();
+                Settings.ActiveProfileSlot = null;
+            }
             SaveSettings();
 
             FilterStateChanged?.Invoke(FilterState);
@@ -244,8 +346,8 @@ public sealed class LightWatchRuntimeService : IDisposable
             RaiseNotification(new InAppNotificationRequest
             {
                 Trigger = NotificationTriggerType.PanicDeactivated,
-                Title = "PARTY PANIC RESET",
-                Subtitle = $"{triggeredBy} cleared all party server blocks ({res.FiltersChanged} filters flushed).",
+                Title = "SQUAD PANIC RESET",
+                Subtitle = $"{triggeredBy} cleared all squad server blocks ({res.FiltersChanged} filters flushed).",
                 AutoDismissMs = 4500
             });
         };
@@ -253,8 +355,9 @@ public sealed class LightWatchRuntimeService : IDisposable
 
     public Task ConnectLivePartyAsync(string roomId, bool isLeader)
     {
+        lock (_settingsLock) { _knownRosterClientIds.Clear(); _rosterHydrated = false; }
         LocalPlayerIdentity id = GetLocalIdentity();
-        List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+        List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, GetServerStatesSnapshot());
         return LiveRelay.ConnectRoomAsync(
             roomId: roomId,
             displayName: id.DisplayName,
@@ -263,10 +366,57 @@ public sealed class LightWatchRuntimeService : IDisposable
             avatarUrl: id.AvatarUrl,
             initialPings: GetLocalPingSnapshot(),
             initialBlockedCodes: effectiveBlocks,
-            roomToken: SquadCodec.RoomToken);
+            roomToken: SquadCodec.RoomToken,
+            dbVersion: Database.DbVersion,
+            lockMode: SquadCodec.ActiveLockMode,
+            lockSalt: SquadCodec.ActiveLockSalt,
+            lockHash: SquadCodec.ActiveLockHash,
+            allowPublic: SquadCodec.AllowPublicLinkOnRequest,
+            animalChoices: SquadCodec.ActiveAnimalChoices,
+            discordUserId: Settings.DiscordUserId);
     }
 
-    public Task DisconnectLivePartyAsync() => LiveRelay.DisconnectRoomAsync();
+    public Task DisconnectLivePartyAsync()
+    {
+        lock (_settingsLock) { _knownRosterClientIds.Clear(); _rosterHydrated = false; }
+        return LiveRelay.DisconnectRoomAsync();
+    }
+
+    public async Task DisbandSquadAsync()
+    {
+        if (LiveRelay.IsConnected && SquadCodec.IsLocalLeader)
+        {
+            await LiveRelay.SendDisbandAsync(_shutdownCts.Token).ConfigureAwait(false);
+        }
+        SquadCodec.LeaveSquad();
+        await DisconnectLivePartyAsync().ConfigureAwait(false);
+        Logs.Log("Party", "Disbanded squad.");
+        PartyRosterChanged?.Invoke();
+    }
+
+    public Task KickSquadMemberAsync(string targetClientId)
+        => LiveRelay.SendKickAsync(targetClientId, _shutdownCts.Token);
+
+    public Task PromoteSquadLeaderAsync(string targetClientId)
+        => LiveRelay.SendPromoteAsync(targetClientId, _shutdownCts.Token);
+
+    public async Task UpdateSquadLockAsync(PartyLockMode mode, string? secret, bool allowPublic, IReadOnlyList<string>? animalChoices = null)
+    {
+        var (salt, hash, choices) = SquadCodec.UpdateActiveLock(mode, secret, allowPublic, animalChoices);
+        if (LiveRelay.IsConnected)
+        {
+            await LiveRelay.SendUpdateAuthAsync(mode, salt, hash, choices, allowPublic, _shutdownCts.Token).ConfigureAwait(false);
+        }
+        PartyRosterChanged?.Invoke();
+    }
+
+    public Dictionary<string, ServerSelectionState> GetServerStatesSnapshot()
+    {
+        lock (_settingsLock)
+        {
+            return new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+        }
+    }
 
     public void Start()
     {
@@ -354,6 +504,7 @@ public sealed class LightWatchRuntimeService : IDisposable
         try
         {
             string[] loginIps = await BlizzardRelayService.ResolveBattleNetLoginIpsAsync(ct).ConfigureAwait(false);
+            _lastBnetRefreshUtc = DateTime.UtcNow;
             Logs.Log("WFP", loginIps.Length > 0
                 ? $"Resolved {loginIps.Length} Battle.net login IP(s) for weight-15 WFP PERMIT exemption."
                 : "Battle.net login DNS exemption lookup returned 0 IPs (TCP login ports remain open regardless).");
@@ -363,9 +514,18 @@ public sealed class LightWatchRuntimeService : IDisposable
             LastCloudSync = cloudRes;
             Logs.Log("Cloud", cloudRes.Summary);
 
-            if (FilterState == "ARMED" && Settings.ServerStates.Count > 0)
+            var relStats = await LiveRelay.FetchServerReliabilityAsync(ct).ConfigureAwait(false);
+            if (relStats.Count > 0)
             {
-                List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+                int relMerged = ServerDatabaseService.MergeCommunityReliability(Database, relStats);
+                Logs.Log("Cloud", $"Merged live LWS community reliability rankings for {relMerged} datacenter(s).");
+                DatabaseUpdated?.Invoke();
+            }
+
+            Dictionary<string, ServerSelectionState> snap = GetServerStatesSnapshot();
+            if (FilterState == "ARMED" && snap.Count > 0)
+            {
+                List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, snap);
                 ArmBlockedDatacenters(effectiveBlocks, broadcastToParty: false);
             }
         }
@@ -376,7 +536,20 @@ public sealed class LightWatchRuntimeService : IDisposable
         }
     }
 
-    public void SaveSettings() => _dbService.SaveSettings(SettingsPath, Settings);
+    public void SaveSettings()
+    {
+        lock (_settingsLock)
+        {
+            _dbService.SaveSettings(SettingsPath, Settings);
+        }
+    }
+
+    public void NotifyDiscordIdentityChanged(bool? isNowLinked = null)
+    {
+        bool linked = isNowLinked ?? !string.IsNullOrWhiteSpace(Settings.DiscordCallsign);
+        PlaySemanticCue(linked ? "discord_linked" : "discord_unlinked", linked ? "chime_ts_link" : "chime_ts_unlink");
+        DiscordIdentityChanged?.Invoke();
+    }
 
     // -------------------------------------------------------------------------
     // Semantic Audio Engine
@@ -437,12 +610,14 @@ public sealed class LightWatchRuntimeService : IDisposable
 
     public void ApplyRestoredLastSessionRules(bool rememberChoice)
     {
-        if (rememberChoice) Settings.AutoRestoreLastBlockers = true;
-
-        Settings.ServerStates = new Dictionary<string, ServerSelectionState>(Settings.LastSessionServerStates, StringComparer.OrdinalIgnoreCase);
+        lock (_settingsLock)
+        {
+            if (rememberChoice) Settings.AutoRestoreLastBlockers = true;
+            Settings.ServerStates = new Dictionary<string, ServerSelectionState>(Settings.LastSessionServerStates, StringComparer.OrdinalIgnoreCase);
+        }
         SaveSettings();
 
-        List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+        List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, GetServerStatesSnapshot());
         ArmBlockedDatacenters(effectiveBlocks);
         ServerStatesChanged?.Invoke();
         PlaySemanticCue("reconnected", "chime_confirm");
@@ -455,7 +630,7 @@ public sealed class LightWatchRuntimeService : IDisposable
             Settings.AutoRestoreLastBlockers = false;
             SaveSettings();
         }
-        Logs.Log("Runtime", "Startup rule restore declined — staying in Passive mode.");
+        Logs.Log("Runtime", "Startup rule restore declined — staying Disengaged.");
     }
 
     // -------------------------------------------------------------------------
@@ -497,19 +672,22 @@ public sealed class LightWatchRuntimeService : IDisposable
     {
         History.UpsertPartySession(entry);
 
-        TeamUpHistoryEntry? existing = Settings.TeamUpHistory
-            .FirstOrDefault(t => string.Equals(t.RoomId, entry.RoomId, StringComparison.OrdinalIgnoreCase));
-        if (existing != null)
+        lock (_settingsLock)
         {
-            existing.Teammates = entry.Teammates;
-            existing.TimestampUtc = entry.TimestampUtc;
-        }
-        else
-        {
-            Settings.TeamUpHistory.Insert(0, entry);
-            if (Settings.TeamUpHistory.Count > 30)
+            TeamUpHistoryEntry? existing = Settings.TeamUpHistory
+                .FirstOrDefault(t => string.Equals(t.RoomId, entry.RoomId, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
             {
-                Settings.TeamUpHistory.RemoveRange(30, Settings.TeamUpHistory.Count - 30);
+                existing.Teammates = entry.Teammates;
+                existing.TimestampUtc = entry.TimestampUtc;
+            }
+            else
+            {
+                Settings.TeamUpHistory.Insert(0, entry);
+                if (Settings.TeamUpHistory.Count > 30)
+                {
+                    Settings.TeamUpHistory.RemoveRange(30, Settings.TeamUpHistory.Count - 30);
+                }
             }
         }
         SaveSettings();
@@ -523,24 +701,27 @@ public sealed class LightWatchRuntimeService : IDisposable
         Wfp.PanicUnblock();
         FilterState = "MONITOR_ONLY";
 
-        Settings.ServerStates.Clear();
-        Settings.LastSessionServerStates.Clear();
-        Settings.LastArmedBlockCodes.Clear();
-        Settings.DynamicBlockedSubnets.Clear();
-        Settings.ActiveProfileSlot = null;
-        Settings.Profiles = AppSettings.CreateDefaultProfiles();
-        Settings.CustomHotkeys = RawInputHotkeyListener.GetDefaultBindings();
-        Settings.BackdropStyle = "MicaAlt";
-        Settings.StrictRelayContainment = true;
-        Settings.EnableResourceCaps = true;
-        Settings.PinToLastCpuThread = true;
-        Settings.EnableEcoQoSWhenIdle = true;
-        Settings.AudioFeedbackEnabled = true;
-        Settings.AudioCueMode = "Both";
-        Settings.AudioVolume = 0.85;
-        Settings.MinimizeToTray = true;
-        Settings.PromptRestoreLastBlockersOnLaunch = true;
-        Settings.AutoRestoreLastBlockers = null;
+        lock (_settingsLock)
+        {
+            Settings.ServerStates.Clear();
+            Settings.LastSessionServerStates.Clear();
+            Settings.LastArmedBlockCodes.Clear();
+            Settings.DynamicBlockedSubnets.Clear();
+            Settings.ActiveProfileSlot = null;
+            Settings.Profiles = AppSettings.CreateDefaultProfiles();
+            Settings.CustomHotkeys = RawInputHotkeyListener.GetDefaultBindings();
+            Settings.BackdropStyle = "MicaAlt";
+            Settings.StrictRelayContainment = true;
+            Settings.EnableResourceCaps = true;
+            Settings.PinToLastCpuThread = true;
+            Settings.EnableEcoQoSWhenIdle = true;
+            Settings.AudioFeedbackEnabled = true;
+            Settings.AudioCueMode = "Both";
+            Settings.AudioVolume = 0.85;
+            Settings.MinimizeToTray = true;
+            Settings.PromptRestoreLastBlockersOnLaunch = true;
+            Settings.AutoRestoreLastBlockers = null;
+        }
         SaveSettings();
 
         Hotkeys.SetBindings(Settings.CustomHotkeys);
@@ -568,9 +749,10 @@ public sealed class LightWatchRuntimeService : IDisposable
         SaveSettings();
         Logs.Log("Relay", $"Strict Blizzard AS57976 Relay Containment set to {(enabled ? "ON" : "OFF")}.");
 
-        if (FilterState == "ARMED" && Settings.ServerStates.Count > 0)
+        Dictionary<string, ServerSelectionState> snap = GetServerStatesSnapshot();
+        if (FilterState == "ARMED" && snap.Count > 0)
         {
-            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, snap);
             ArmBlockedDatacenters(effectiveBlocks, broadcastToParty: false);
         }
     }
@@ -594,14 +776,19 @@ public sealed class LightWatchRuntimeService : IDisposable
 
     public void ClearDynamicBlockedSubnets()
     {
-        int count = Settings.DynamicBlockedSubnets.Count;
-        Settings.DynamicBlockedSubnets.Clear();
+        int count;
+        lock (_settingsLock)
+        {
+            count = Settings.DynamicBlockedSubnets.Count;
+            Settings.DynamicBlockedSubnets.Clear();
+        }
         SaveSettings();
         Logs.Log("Relay", $"Cleared {count} escalated downvoted /24 subnet(s).");
 
-        if (FilterState == "ARMED" && Settings.ServerStates.Count > 0)
+        Dictionary<string, ServerSelectionState> snap = GetServerStatesSnapshot();
+        if (FilterState == "ARMED" && snap.Count > 0)
         {
-            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, snap);
             ArmBlockedDatacenters(effectiveBlocks, broadcastToParty: false);
         }
     }
@@ -611,9 +798,12 @@ public sealed class LightWatchRuntimeService : IDisposable
     // -------------------------------------------------------------------------
     public ServerSelectionState GetServerState(string code)
     {
-        return Settings.ServerStates.TryGetValue(code, out ServerSelectionState state)
-            ? state
-            : ServerSelectionState.Default;
+        lock (_settingsLock)
+        {
+            return Settings.ServerStates.TryGetValue(code, out ServerSelectionState state)
+                ? state
+                : ServerSelectionState.Default;
+        }
     }
 
     public ServerSelectionState ToggleServerState(string code)
@@ -634,29 +824,35 @@ public sealed class LightWatchRuntimeService : IDisposable
 
     public void SetServerState(string code, ServerSelectionState state)
     {
-        if (state == ServerSelectionState.Default)
-            Settings.ServerStates.Remove(code);
-        else
-            Settings.ServerStates[code] = state;
-
-        if (Settings.ServerStates.Count > 0)
+        Dictionary<string, ServerSelectionState> snapshot;
+        lock (_settingsLock)
         {
-            Settings.LastSessionServerStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
-        }
+            if (state == ServerSelectionState.Default)
+                Settings.ServerStates.Remove(code);
+            else
+                Settings.ServerStates[code] = state;
 
-        if (Settings.ActiveProfileSlot is int slot)
-        {
-            ServerProfile? activeProf = Settings.Profiles.FirstOrDefault(p => p.Slot == slot);
-            if (activeProf != null)
+            if (Settings.ServerStates.Count > 0)
             {
-                activeProf.ServerStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+                Settings.LastSessionServerStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
             }
+
+            if (Settings.ActiveProfileSlot is int slot)
+            {
+                ServerProfile? activeProf = Settings.Profiles.FirstOrDefault(p => p.Slot == slot);
+                if (activeProf != null)
+                {
+                    activeProf.ServerStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+                }
+            }
+
+            snapshot = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
         }
 
         SaveSettings();
         ServerStatesChanged?.Invoke();
 
-        List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+        List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, snapshot);
         int playableTotal = Database.Datacenters.Count(d => !d.Code.Equals("icn1", StringComparison.OrdinalIgnoreCase));
         int playableBlocked = effectiveBlocks.Count(c => !c.Equals("icn1", StringComparison.OrdinalIgnoreCase));
 
@@ -739,7 +935,7 @@ public sealed class LightWatchRuntimeService : IDisposable
             try
             {
                 await Task.Delay(250, cts.Token).ConfigureAwait(false);
-                List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+                List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, GetServerStatesSnapshot());
                 ArmBlockedDatacenters(effectiveBlocks);
             }
             catch (OperationCanceledException) { }
@@ -747,7 +943,7 @@ public sealed class LightWatchRuntimeService : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // 3 Customizable Profiles
+    // Customizable Server Profiles
     // -------------------------------------------------------------------------
     public void ActivateProfile(int slot, bool playAudio = true, bool showNotification = true)
     {
@@ -760,15 +956,18 @@ public sealed class LightWatchRuntimeService : IDisposable
             return;
         }
 
-        Settings.ActiveProfileSlot = slot;
-        Settings.ServerStates = new Dictionary<string, ServerSelectionState>(profile.ServerStates, StringComparer.OrdinalIgnoreCase);
-        if (Settings.ServerStates.Count > 0)
+        lock (_settingsLock)
         {
-            Settings.LastSessionServerStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+            Settings.ActiveProfileSlot = slot;
+            Settings.ServerStates = new Dictionary<string, ServerSelectionState>(profile.ServerStates, StringComparer.OrdinalIgnoreCase);
+            if (Settings.ServerStates.Count > 0)
+            {
+                Settings.LastSessionServerStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+            }
         }
         SaveSettings();
 
-        List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+        List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, GetServerStatesSnapshot());
         ArmBlockedDatacenters(effectiveBlocks);
 
         Logs.Log("Runtime", $"Activated Profile {slot} ({profile.Name}) — filtering {effectiveBlocks.Count} datacenter(s).");
@@ -776,7 +975,12 @@ public sealed class LightWatchRuntimeService : IDisposable
         ActiveProfileChanged?.Invoke(slot);
         ServerStatesChanged?.Invoke();
 
-        if (playAudio) PlaySemanticCue($"profile_{slot}_active", $"chime_profile{slot}");
+        if (playAudio)
+        {
+            string? voice = slot is >= 1 and <= 3 ? $"profile_{slot}_active" : null;
+            string chime = slot is >= 1 and <= 3 ? $"chime_profile{slot}" : "chime_confirm";
+            PlaySemanticCue(voice, chime);
+        }
         if (showNotification)
         {
             RaiseNotification(new InAppNotificationRequest
@@ -791,8 +995,11 @@ public sealed class LightWatchRuntimeService : IDisposable
 
     public void DeactivateProfile(bool playAudio = true, bool showNotification = true)
     {
-        Settings.ActiveProfileSlot = null;
-        Settings.ServerStates.Clear();
+        lock (_settingsLock)
+        {
+            Settings.ActiveProfileSlot = null;
+            Settings.ServerStates.Clear();
+        }
         SaveSettings();
 
         ArmBlockedDatacenters([]);
@@ -816,15 +1023,18 @@ public sealed class LightWatchRuntimeService : IDisposable
 
     public void SetDefaultLaunchProfile(int? slot)
     {
-        foreach (ServerProfile p in Settings.Profiles)
+        lock (_settingsLock)
         {
-            p.IsDefaultOnLaunch = slot.HasValue && p.Slot == slot.Value;
+            foreach (ServerProfile p in Settings.Profiles)
+            {
+                p.IsDefaultOnLaunch = slot.HasValue && p.Slot == slot.Value;
+            }
         }
         SaveSettings();
     }
 
     // -------------------------------------------------------------------------
-    // WFP Operations + Live Party Broadcast
+    // WFP Operations + Live Squad Broadcast
     // -------------------------------------------------------------------------
     public WfpOperationResult ArmBlockedDatacenters(IEnumerable<string> blockCodes, bool broadcastToParty = true)
     {
@@ -851,9 +1061,12 @@ public sealed class LightWatchRuntimeService : IDisposable
                 Settings.StrictRelayContainment,
                 hasAnyBlockedDatacenters: true));
 
-            if (Settings.DynamicBlockedSubnets.Count > 0)
+            lock (_settingsLock)
             {
-                extraCidrs.AddRange(Settings.DynamicBlockedSubnets);
+                if (Settings.DynamicBlockedSubnets.Count > 0)
+                {
+                    extraCidrs.AddRange(Settings.DynamicBlockedSubnets);
+                }
             }
         }
 
@@ -867,12 +1080,12 @@ public sealed class LightWatchRuntimeService : IDisposable
             exemptLoginIps: exemptLoginIps);
 
         FilterState = res.State;
-        Settings.LastArmedBlockCodes = normalized;
+        lock (_settingsLock) { Settings.LastArmedBlockCodes = normalized; }
         SaveSettings();
 
         Logs.Log("WFP", res.State == "ARMED"
-            ? $"ARMED {res.ActiveFilterCount} kernel filter(s) in {res.ElapsedMs} ms | Blocked DCs: [{string.Join(", ", normalized)}] | Relay Containment: {(Settings.StrictRelayContainment ? "ON (137.221.64.0/18)" : "OFF")} | Login Exemptions: {exemptLoginIps.Length}"
-            : $"PASSIVE (0 active filters flushed in {res.ElapsedMs} ms).");
+            ? $"ENGAGED {res.ActiveFilterCount} kernel filter(s) in {res.ElapsedMs} ms | Blocked DCs: [{string.Join(", ", normalized)}] | Relay Containment: {(Settings.StrictRelayContainment ? "ON (137.221.64.0/18)" : "OFF")} | Login Exemptions: {exemptLoginIps.Length}"
+            : $"DISENGAGED (0 active filters flushed in {res.ElapsedMs} ms).");
 
         if (broadcastToParty && LiveRelay.IsConnected)
         {
@@ -888,17 +1101,19 @@ public sealed class LightWatchRuntimeService : IDisposable
     {
         _lastLocalPanicUtc = DateTime.UtcNow;
 
-        if (Settings.ServerStates.Count > 0)
+        lock (_settingsLock)
         {
-            _prePanicStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
-            _prePanicProfileSlot = Settings.ActiveProfileSlot;
+            if (Settings.ServerStates.Count > 0)
+            {
+                _prePanicStates = new Dictionary<string, ServerSelectionState>(Settings.ServerStates, StringComparer.OrdinalIgnoreCase);
+                _prePanicProfileSlot = Settings.ActiveProfileSlot;
+            }
+            Settings.ServerStates.Clear();
+            Settings.ActiveProfileSlot = null;
         }
 
         WfpOperationResult res = Wfp.PanicUnblock();
         FilterState = "MONITOR_ONLY";
-
-        Settings.ServerStates.Clear();
-        Settings.ActiveProfileSlot = null;
         SaveSettings();
 
         Logs.Log("WFP", $"PANIC RESET flushed {res.FiltersChanged} filter(s) in {res.ElapsedMs} ms — all servers reset to Default.");
@@ -911,7 +1126,7 @@ public sealed class LightWatchRuntimeService : IDisposable
         RaiseNotification(new InAppNotificationRequest
         {
             Trigger = NotificationTriggerType.PanicDeactivated,
-            Title = "PANIC DEACTIVATED",
+            Title = "PANIC RESET",
             Subtitle = $"Flushed {res.FiltersChanged} filters in {res.ElapsedMs} ms — all servers reset to Default.",
             AutoDismissMs = 4200
         });
@@ -928,11 +1143,14 @@ public sealed class LightWatchRuntimeService : IDisposable
     {
         if (_prePanicStates != null && _prePanicStates.Count > 0)
         {
-            Settings.ServerStates = new Dictionary<string, ServerSelectionState>(_prePanicStates, StringComparer.OrdinalIgnoreCase);
-            Settings.ActiveProfileSlot = _prePanicProfileSlot;
+            lock (_settingsLock)
+            {
+                Settings.ServerStates = new Dictionary<string, ServerSelectionState>(_prePanicStates, StringComparer.OrdinalIgnoreCase);
+                Settings.ActiveProfileSlot = _prePanicProfileSlot;
+            }
             SaveSettings();
 
-            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, GetServerStatesSnapshot());
             WfpOperationResult res = ArmBlockedDatacenters(effectiveBlocks);
             ActiveProfileChanged?.Invoke(Settings.ActiveProfileSlot);
             ServerStatesChanged?.Invoke();
@@ -952,11 +1170,11 @@ public sealed class LightWatchRuntimeService : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // Ping Sweep + Live Party Ping Sharing
+    // Progressive Ping Sweep + Live Squad Ping Sharing
     // -------------------------------------------------------------------------
     public async Task<LatencySweepReport> RunSweepAsync(CancellationToken ct = default)
     {
-        Logs.Log("Prober", $"Starting {Settings.SamplesPerDatacenter}-sample parallel latency sweep across {Database.Datacenters.Count} datacenters...");
+        Logs.Log("Prober", $"Starting progressive {Settings.SamplesPerDatacenter}-sample latency sweep across {Database.Datacenters.Count} datacenters...");
 
         LatencySweepReport report = await Prober.RunLatencySweepAsync(
             Database,
@@ -964,7 +1182,8 @@ public sealed class LightWatchRuntimeService : IDisposable
             timeoutMs: 1500,
             maxParallel: 8,
             liftEcoQoSDuringSweep: true,
-            cancellationToken: ct).ConfigureAwait(false);
+            cancellationToken: ct,
+            onServerProbed: r => ServerProbed?.Invoke(r)).ConfigureAwait(false);
 
         LastSweep = report;
         EstimatedRegion = report.EstimatedRegion;
@@ -1009,7 +1228,7 @@ public sealed class LightWatchRuntimeService : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // Locked Database + Official Cloud Feed Sync
+    // Locked Database + Official Cloud Feed + LWS Community Reliability Sync
     // -------------------------------------------------------------------------
     public async Task<DatabaseSyncResult> SyncDatabaseAsync(CancellationToken ct = default)
     {
@@ -1019,9 +1238,19 @@ public sealed class LightWatchRuntimeService : IDisposable
         Logs.Log("Cloud", cloudRes.Summary);
 
         DatabaseSyncResult dbRes = await SyncDatabaseInternalAsync(forceSync: true, ct).ConfigureAwait(false);
-        if (FilterState == "ARMED" && Settings.ServerStates.Count > 0)
+
+        var relStats = await LiveRelay.FetchServerReliabilityAsync(ct).ConfigureAwait(false);
+        if (relStats.Count > 0)
         {
-            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+            int relMerged = ServerDatabaseService.MergeCommunityReliability(Database, relStats);
+            Logs.Log("Cloud", $"Merged live LWS community reliability rankings for {relMerged} datacenter(s).");
+            DatabaseUpdated?.Invoke();
+        }
+
+        Dictionary<string, ServerSelectionState> snap = GetServerStatesSnapshot();
+        if (FilterState == "ARMED" && snap.Count > 0)
+        {
+            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, snap);
             ArmBlockedDatacenters(effectiveBlocks, broadcastToParty: false);
         }
 
@@ -1073,7 +1302,7 @@ public sealed class LightWatchRuntimeService : IDisposable
             RequiresResponse = isInvitePrompt,
             AutoDismissMs = isInvitePrompt ? 0 : 4000,
             Actions = isInvitePrompt
-                ? [new("YES", "JOIN PARTY", true), new("NO", "DECLINE", false)]
+                ? [new("YES", "JOIN SQUAD", true), new("NO", "DECLINE", false)]
                 : [],
             OnActionSelected = key => onInviteResponse?.Invoke(key == "YES")
         };
@@ -1096,7 +1325,8 @@ public sealed class LightWatchRuntimeService : IDisposable
             list.Add(new MatchTeammate
             {
                 DisplayName = hasName ? m.Label : $"Teammate {genericIndex++}",
-                DiscordLinked = !string.IsNullOrWhiteSpace(m.AvatarUrl),
+                DiscordLinked = !string.IsNullOrWhiteSpace(m.AvatarUrl) || !string.IsNullOrWhiteSpace(m.DiscordUserId),
+                DiscordUserId = m.DiscordUserId,
                 AvatarUrl = m.AvatarUrl,
                 AccentColorHex = m.AccentColorHex
             });
@@ -1156,6 +1386,9 @@ public sealed class LightWatchRuntimeService : IDisposable
                     snap.UserConfirmedServerCode = snap.DetectedDatacenter;
                     History.UpsertMatch(snap);
                     Logs.Log("Match", $"UPVOTE confirmed {snap.DetectedDatacenter.ToUpperInvariant()} ({snap.RemoteIp}).");
+                    _ = LiveRelay.SubmitServerFeedbackAsync(
+                        snap.DetectedDatacenter, snap.DetectedDatacenter, snap.RemoteIp,
+                        "UPVOTE", snap.IsUnmappedIp, snap.BlockedDatacenterLeak, _shutdownCts.Token);
                 }
                 break;
             }
@@ -1175,6 +1408,9 @@ public sealed class LightWatchRuntimeService : IDisposable
                     PendingDownvotesChanged?.Invoke();
                     Logs.Log("Discovery", $"DOWNVOTE flagged {snap.RemoteIp} (Detected: {snap.DetectedDatacenter.ToUpperInvariant()}).");
                     RegisterSessionFlaggedIp(snap.RemoteIp);
+                    _ = LiveRelay.SubmitServerFeedbackAsync(
+                        snap.DetectedDatacenter, null, snap.RemoteIp,
+                        "DOWNVOTE", snap.IsUnmappedIp, snap.BlockedDatacenterLeak, _shutdownCts.Token);
                 }
                 break;
             }
@@ -1200,6 +1436,10 @@ public sealed class LightWatchRuntimeService : IDisposable
         History.UpsertMatch(_activeNewIpMatch);
 
         Logs.Log("Discovery", $"User tagged IP {ip} as {chosenCode.ToUpperInvariant()} (Stage {(wasStage2 ? 2 : 1)}).");
+        _ = LiveRelay.SubmitServerFeedbackAsync(
+            _activeNewIpMatch.DetectedDatacenter, chosenCode, ip,
+            "TAG", _activeNewIpMatch.IsUnmappedIp, _activeNewIpMatch.BlockedDatacenterLeak, _shutdownCts.Token);
+
         PlaySemanticCue("server_tagged", "chime_confirm");
         CloseNewIpContext();
 
@@ -1259,6 +1499,10 @@ public sealed class LightWatchRuntimeService : IDisposable
         _activeNewIpMatch.UserFeedback = "EXCLUDED_NONE";
         _activeNewIpMatch.UserConfirmedServerCode = "NONE_EXCLUDED";
         History.UpsertMatch(_activeNewIpMatch);
+
+        _ = LiveRelay.SubmitServerFeedbackAsync(
+            _activeNewIpMatch.DetectedDatacenter, null, flaggedIp,
+            "EXCLUDED_NONE", _activeNewIpMatch.IsUnmappedIp, _activeNewIpMatch.BlockedDatacenterLeak, _shutdownCts.Token);
 
         lock (PendingDownvotes)
         {
@@ -1324,26 +1568,29 @@ public sealed class LightWatchRuntimeService : IDisposable
 
     private void ApplyAggressiveEscalation()
     {
-        Settings.StrictRelayContainment = true;
         int addedSubnets = 0;
-
-        foreach (string ip in _sessionFlaggedIps)
+        lock (_settingsLock)
         {
-            string? slash24 = ToIpv4Slash24(ip);
-            if (!string.IsNullOrWhiteSpace(slash24) &&
-                !Settings.DynamicBlockedSubnets.Contains(slash24, StringComparer.OrdinalIgnoreCase))
+            Settings.StrictRelayContainment = true;
+            foreach (string ip in _sessionFlaggedIps)
             {
-                Settings.DynamicBlockedSubnets.Add(slash24);
-                addedSubnets++;
+                string? slash24 = ToIpv4Slash24(ip);
+                if (!string.IsNullOrWhiteSpace(slash24) &&
+                    !Settings.DynamicBlockedSubnets.Contains(slash24, StringComparer.OrdinalIgnoreCase))
+                {
+                    Settings.DynamicBlockedSubnets.Add(slash24);
+                    addedSubnets++;
+                }
             }
         }
 
         SaveSettings();
         Logs.Log("Relay", $"Aggressive Blocking activated: Strict Relay Containment ON + {addedSubnets} flagged /24 subnet(s) added.");
 
-        if (Settings.ServerStates.Count > 0)
+        Dictionary<string, ServerSelectionState> snap = GetServerStatesSnapshot();
+        if (snap.Count > 0)
         {
-            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, Settings.ServerStates);
+            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, snap);
             ArmBlockedDatacenters(effectiveBlocks);
         }
 
@@ -1375,6 +1622,7 @@ public sealed class LightWatchRuntimeService : IDisposable
     {
         _midMatchPromptShownForActiveMatch = false;
         match.Teammates = BuildCurrentPartyTeammates();
+        match.RoomId = SquadCodec.RoomId;
         match.IsRelayedConnection = BlizzardRelayService.IsBlizzardRelayIp(match.RemoteIp);
         ActiveMatchChanged?.Invoke(match);
 
@@ -1385,7 +1633,7 @@ public sealed class LightWatchRuntimeService : IDisposable
         {
             Logs.Log("Discovery", $"Unmapped/Relay IP detected ({match.RemoteIp}:{match.RemotePort}) — awaiting user tag or PTR decode.");
 
-            List<string> allowedCandidates = Settings.ServerStates
+            List<string> allowedCandidates = GetServerStatesSnapshot()
                 .Where(kv => kv.Value == ServerSelectionState.Preferred)
                 .Select(kv => kv.Key)
                 .Take(4)
@@ -1525,9 +1773,9 @@ public sealed class LightWatchRuntimeService : IDisposable
 
                     string modeLabel = FilterState == "ARMED"
                         ? (Settings.ActiveProfileSlot is int slot
-                            ? $"Protected • Profile {slot} active"
-                            : $"Protected • {Wfp.ArmedDatacenterCodes.Count} server(s) filtered")
-                        : "Passive mode (no server rules active)";
+                            ? $"Engaged • Profile {slot} active"
+                            : $"Engaged • {Wfp.ArmedDatacenterCodes.Count} server(s) filtered")
+                        : "Disengaged (no server filters active)";
 
                     Logs.Log("Runtime", $"Overwatch.exe launched (PID {ow.ProcessId}) — {modeLabel}.");
                     PlaySemanticCue(FilterState == "ARMED" ? "lw_armed" : "lw_passive", "ow_launch");
@@ -1566,6 +1814,13 @@ public sealed class LightWatchRuntimeService : IDisposable
                     }
                 }
 
+                // Refresh Battle.net login exemption IPs every 30 minutes while engaged
+                if (FilterState == "ARMED" && (DateTime.UtcNow - _lastBnetRefreshUtc).TotalMinutes >= 30.0)
+                {
+                    _lastBnetRefreshUtc = DateTime.UtcNow;
+                    _ = BlizzardRelayService.ResolveBattleNetLoginIpsAsync(ct);
+                }
+
                 if (tickCount % 20 == 0 &&
                     (DateTime.UtcNow - _lastAutoSyncCheckUtc).TotalHours >= ServerDatabaseService.AutoSyncIntervalHours)
                 {
@@ -1600,18 +1855,9 @@ public sealed class LightWatchRuntimeService : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        if (MatchMonitor.ActiveMatch == null)
-        {
-            try
-            {
-                using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                SyncDatabaseInternalAsync(forceSync: false, closeCts.Token).GetAwaiter().GetResult();
-            }
-            catch { }
-        }
-
+        // Non-blocking shutdown: immediately cancel background loops and flush WFP
         _shutdownCts.Cancel();
-        try { _backgroundLoopTask?.Wait(1000); } catch { }
+        try { _backgroundLoopTask?.Wait(500); } catch { }
 
         lock (_debounceLock)
         {
@@ -1628,4 +1874,3 @@ public sealed class LightWatchRuntimeService : IDisposable
         _shutdownCts.Dispose();
     }
 }
-

@@ -1,231 +1,457 @@
 <!-- File: Project-LightWatch-App/src/LightWatch.App/Views/InvitePage.xaml -->
-<!-- Purpose: Phase 2.3 Pass 3 Invite hub — "How Teammates See You" Identity Preview Card -->
-<!--          (Discord profile vs. custom username/color), non-Discord public link opt-in, -->
-<!--          Passcode & Live Animal Picture party locks, and 6-player roster management. -->
+<!-- Purpose: State-driven Squad hub — compact clickable Identity chip, 2-column Solo -->
+<!--          Create/Join (with randomized 6-of-18 Animal Lock & 3-try lockout), and -->
+<!--          Active Squad Command Deck (6-char code, Share on Discord, live Lock edit, -->
+<!--          Leader Disband / Kick / Promote). -->
 <Page
     x:Class="LightWatch.App.Views.InvitePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:squad="using:LightWatch.Core.Squad"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:views="using:LightWatch.App.Views">
 
     <ScrollViewer>
-        <StackPanel Spacing="14" Padding="0,0,8,24">
+        <StackPanel Spacing="14" Padding="0,0,8,28">
 
-            <!-- 1. How Teammates See You (Identity Preview Card) -->
+            <!-- 1. Compact Header Strip + Collapsible Identity Switcher -->
             <Border Style="{StaticResource LwCardBorderStyle}">
-                <StackPanel Spacing="12">
+                <StackPanel Spacing="10">
                     <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="How Teammates See You" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
-                            <TextBlock Text="Switch between your linked LWDB Discord profile or a custom username &amp; accent color for party bars." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="Squad Sync" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                                <Border x:Name="RelayStatusBadge" Style="{StaticResource LwPillBadgeStyle}" Background="#2694A3B8" VerticalAlignment="Center">
+                                    <TextBlock x:Name="RelayStatusText" Text="LWS: OFFLINE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwMutedGrayBrush}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="Sync server filters and live ping predictions with up to 6 teammates using a 6-character code." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
                         </StackPanel>
 
-                        <!-- Live Identity Preview Chip -->
-                        <Border
-                            x:Name="IdentityPreviewChip"
+                        <!-- Clickable Identity Preview Chip (Expands Identity Editor Inline) -->
+                        <Button
+                            x:Name="IdentityPreviewButton"
                             Grid.Column="1"
-                            Padding="12,7"
+                            Click="OnToggleIdentityEditorClick"
+                            Padding="11,6"
                             CornerRadius="10"
                             Background="#CC0E1624"
                             BorderBrush="#8828C8FF"
                             BorderThickness="1.3"
-                            VerticalAlignment="Center">
+                            ToolTipService.ToolTip="Click to edit how teammates see you in squad bars">
                             <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                                <Border x:Name="PreviewAvatarRing" Width="34" Height="34" CornerRadius="17" BorderThickness="2" BorderBrush="#28C8FF" Background="#3028C8FF">
-                                    <TextBlock x:Name="PreviewInitialsText" Text="AG" FontSize="12" FontWeight="Bold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Border x:Name="PreviewAvatarRing" Width="32" Height="32" CornerRadius="16" BorderThickness="2" BorderBrush="#28C8FF" Background="#3028C8FF">
+                                    <Grid>
+                                        <TextBlock x:Name="PreviewInitialsText" Text="AG" FontSize="11.5" FontWeight="Bold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <Ellipse x:Name="PreviewAvatarEllipse" Width="28" Height="28" Visibility="Collapsed">
+                                            <Ellipse.Fill>
+                                                <ImageBrush x:Name="PreviewAvatarBrush" Stretch="UniformToFill" />
+                                            </Ellipse.Fill>
+                                        </Ellipse>
+                                    </Grid>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="PreviewNameText" Text="Agent" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
-                                    <TextBlock x:Name="PreviewModeText" Text="Base Profile" FontSize="10.5" Foreground="{StaticResource LwCoolSteelBrush}" />
+                                    <TextBlock x:Name="PreviewNameText" Text="Agent" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                                    <TextBlock x:Name="PreviewModeText" Text="Base Profile" FontSize="10" Foreground="{StaticResource LwCoolSteelBrush}" />
+                                </StackPanel>
+                                <FontIcon Glyph="&#xE70F;" FontSize="11" Foreground="{StaticResource LwCoolSteelBrush}" Margin="4,0,0,0" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- Expandable Identity Switcher (Collapsed by Default to Save Screen Space) -->
+                    <Border
+                        x:Name="IdentityEditorDrawer"
+                        Visibility="Collapsed"
+                        CornerRadius="10"
+                        Padding="14,10"
+                        Background="#44080F1C"
+                        BorderBrush="#3528C8FF"
+                        BorderThickness="1">
+                        <StackPanel Spacing="10">
+                            <ToggleSwitch
+                                x:Name="UseDiscordIdentityToggle"
+                                Header="Use Linked Discord Profile (LWDB name, profile picture &amp; accent color)"
+                                Toggled="OnIdentityModeToggled" />
+
+                            <StackPanel x:Name="BaseIdentityControlsPanel" Spacing="10">
+                                <toolkit:WrapPanel HorizontalSpacing="10" VerticalSpacing="8">
+                                    <TextBox x:Name="CustomNameBox" Header="Display Name" Width="220" PlaceholderText="e.g. CaptainCross" />
+                                    <Button Content="Save Identity" Click="OnSaveIdentityClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="14,7" VerticalAlignment="Bottom" />
+                                </toolkit:WrapPanel>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <TextBlock Text="Accent Color:" FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" VerticalAlignment="Center" />
+                                    <Button Tag="#28C8FF" Click="OnColorSwatchClick" Width="28" Height="28" CornerRadius="14" Background="#28C8FF" BorderBrush="#F4F1EA" BorderThickness="1.4" />
+                                    <Button Tag="#D9B35F" Click="OnColorSwatchClick" Width="28" Height="28" CornerRadius="14" Background="#D9B35F" BorderBrush="#F4F1EA" BorderThickness="1.4" />
+                                    <Button Tag="#22C55E" Click="OnColorSwatchClick" Width="28" Height="28" CornerRadius="14" Background="#22C55E" BorderBrush="#F4F1EA" BorderThickness="1.4" />
+                                    <Button Tag="#F97316" Click="OnColorSwatchClick" Width="28" Height="28" CornerRadius="14" Background="#F97316" BorderBrush="#F4F1EA" BorderThickness="1.4" />
+                                    <Button Tag="#A855F7" Click="OnColorSwatchClick" Width="28" Height="28" CornerRadius="14" Background="#A855F7" BorderBrush="#F4F1EA" BorderThickness="1.4" />
+                                    <Button Tag="#EF4444" Click="OnColorSwatchClick" Width="28" Height="28" CornerRadius="14" Background="#EF4444" BorderBrush="#F4F1EA" BorderThickness="1.4" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Legacy Discord Link Upgrade Notice (Shown Only If Linked Before Pass C ActionToken) -->
+                    <InfoBar
+                        x:Name="LegacyDiscordLinkInfoBar"
+                        IsOpen="False"
+                        IsClosable="True"
+                        Severity="Warning"
+                        Title="Refresh Discord Link Once"
+                        Message="Your Discord account was linked on an older version. Unlink &amp; run /lw bind once in Discord to enable 1-click Share on Discord.">
+                        <InfoBar.ActionButton>
+                            <Button Content="Open Discord Tab" Click="OnOpenDiscordTabClick" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                </StackPanel>
+            </Border>
+
+            <!-- 2. SOLO VIEW: 2-Column Split (Create a Squad | Join a Squad) -->
+            <Grid x:Name="SoloModeGrid" ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT CARD: CREATE A SQUAD -->
+                <Border Grid.Column="0" Style="{StaticResource LwCardBorderStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Create a Squad" Style="{StaticResource LwSectionHeaderStyle}" Margin="0" />
+                        <TextBlock Text="Starts a live room with your current server filters. Share the 6-character code or post straight to Discord." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+
+                        <ToggleSwitch
+                            x:Name="AllowPublicLinkToggle"
+                            Header="Allow LWDB to share publicly in server channels"
+                            Toggled="OnAllowPublicLinkToggled" />
+
+                        <StackPanel Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="Squad Lock:" VerticalAlignment="Center" Foreground="{StaticResource LwCeramicWhiteBrush}" FontWeight="SemiBold" />
+                                <ComboBox x:Name="CreateLockModeCombo" Width="190" SelectionChanged="OnCreateLockModeChanged">
+                                    <ComboBoxItem Content="Open (No Lock)" />
+                                    <ComboBoxItem Content="Passcode Lock" />
+                                    <ComboBoxItem Content="Animal Picture Lock" />
+                                </ComboBox>
+                            </StackPanel>
+
+                            <TextBox
+                                x:Name="CreatePasscodeBox"
+                                PlaceholderText="Enter secret passcode..."
+                                Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <!-- Randomized 6-of-18 Animal Picture Lock Picker (Create) -->
+                        <StackPanel x:Name="CreateAnimalPickerPanel" Spacing="8" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Pick your secret animal (joiners get 3 tries):" FontSize="12" Foreground="{StaticResource LwVishkarGoldBrush}" VerticalAlignment="Center" TextWrapping="WrapWholeWords" />
+                                <Button Grid.Column="1" Content="Shuffle Animals" Click="OnShuffleCreateAnimalsClick" CornerRadius="6" FontSize="11.5" Padding="10,4" />
+                            </Grid>
+
+                            <ItemsControl x:Name="CreateAnimalGrid">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="views:AnimalCardItem">
+                                        <Button
+                                            Tag="{x:Bind Id}"
+                                            Click="OnCreateAnimalCardClick"
+                                            Padding="6"
+                                            CornerRadius="8"
+                                            Width="104"
+                                            Background="{x:Bind CardBgBrush, Mode=OneWay}"
+                                            BorderBrush="{x:Bind CardBorderBrush, Mode=OneWay}"
+                                            BorderThickness="1.5">
+                                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                <Border Width="86" Height="56" CornerRadius="6" Background="#241E293B">
+                                                    <Grid>
+                                                        <TextBlock Text="{x:Bind FallbackEmoji}" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <Image Source="{x:Bind ThumbnailSource}" Stretch="UniformToFill" />
+                                                    </Grid>
+                                                </Border>
+                                                <TextBlock Text="{x:Bind DisplayName}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <Button Content="Create Squad" Click="OnCreateInviteClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" HorizontalAlignment="Stretch" Padding="14,9" FontSize="13.5" />
+                    </StackPanel>
+                </Border>
+
+                <!-- RIGHT CARD: JOIN A SQUAD -->
+                <Border Grid.Column="1" Style="{StaticResource LwCardBorderStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Join a Squad" Style="{StaticResource LwSectionHeaderStyle}" Margin="0" />
+                        <TextBlock Text="Enter a friend's 6-character code (or paste a join link / LW1- backup code) to sync their server filters." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+
+                        <TextBox
+                            x:Name="JoinCodeBox"
+                            Header="Squad Code or Join Link"
+                            PlaceholderText="e.g. K7M-9P2"
+                            FontFamily="Cascadia Mono, Consolas"
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            TextChanged="OnJoinCodeTextChanged" />
+
+                        <TextBox
+                            x:Name="JoinPasscodeBox"
+                            Header="Squad Passcode Required (3 attempts max)"
+                            PlaceholderText="Type the passcode shared by your leader..."
+                            Visibility="Collapsed" />
+
+                        <StackPanel x:Name="JoinAnimalPickerPanel" Spacing="8" Visibility="Collapsed">
+                            <TextBlock x:Name="JoinAnimalPromptText" Text="Animal Picture Lock — pick the secret animal (3 tries max):" FontSize="12" Foreground="{StaticResource LwVishkarGoldBrush}" TextWrapping="WrapWholeWords" />
+                            <ItemsControl x:Name="JoinAnimalGrid">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="views:AnimalCardItem">
+                                        <Button
+                                            Tag="{x:Bind Id}"
+                                            Click="OnJoinAnimalCardClick"
+                                            Padding="6"
+                                            CornerRadius="8"
+                                            Width="104"
+                                            Background="{x:Bind CardBgBrush, Mode=OneWay}"
+                                            BorderBrush="{x:Bind CardBorderBrush, Mode=OneWay}"
+                                            BorderThickness="1.5">
+                                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                <Border Width="86" Height="56" CornerRadius="6" Background="#241E293B">
+                                                    <Grid>
+                                                        <TextBlock Text="{x:Bind FallbackEmoji}" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <Image Source="{x:Bind ThumbnailSource}" Stretch="UniformToFill" />
+                                                    </Grid>
+                                                </Border>
+                                                <TextBlock Text="{x:Bind DisplayName}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <Button x:Name="JoinPartyButton" Content="Join &amp; Sync Servers" Click="OnJoinPartyClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" HorizontalAlignment="Stretch" Padding="14,9" FontSize="13.5" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 3. ACTIVE SQUAD COMMAND DECK (Replaces Solo Cards Once In a Squad) -->
+            <StackPanel x:Name="ActiveSquadContainer" Spacing="14" Visibility="Collapsed">
+
+                <!-- Command Header: Giant 6-Char Code + Share on Discord + Change Lock + Disband/Leave -->
+                <Border Style="{StaticResource LwCardBorderStyle}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Spacing="3">
+                                <TextBlock Text="ACTIVE SQUAD CODE" FontSize="10.5" FontWeight="Bold" CharacterSpacing="80" Foreground="{StaticResource LwVishkarGoldBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ActiveCodeHeroText" Text="K7M-9P2" FontFamily="Cascadia Mono, Consolas" FontSize="28" FontWeight="Bold" Foreground="{StaticResource LwHardLightCyanGlowBrush}" IsTextSelectionEnabled="True" />
+                                    <Border x:Name="ActiveLockBadge" CornerRadius="6" Padding="8,3" Background="#28D9B35F" VerticalAlignment="Center">
+                                        <TextBlock x:Name="ActiveLockBadgeText" Text="OPEN ROOM" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource LwVishkarGoldBrush}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="ActiveJoinLinkText" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="{StaticResource LwCoolSteelBrush}" IsTextSelectionEnabled="True" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <!-- Leader sees Disband Squad (Crimson); Member sees Leave Squad -->
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                                <Button
+                                    x:Name="DisbandSquadButton"
+                                    Content="Disband Squad"
+                                    Click="OnDisbandSquadClick"
+                                    Padding="16,8"
+                                    CornerRadius="8"
+                                    Background="#45EF4444"
+                                    BorderBrush="#AAEF4444"
+                                    Foreground="#FCA5A5"
+                                    FontWeight="Bold"
+                                    Visibility="Collapsed" />
+                                <Button
+                                    x:Name="LeaveSquadButton"
+                                    Content="Leave Squad"
+                                    Click="OnLeavePartyClick"
+                                    Padding="16,8"
+                                    CornerRadius="8"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                        </Grid>
+
+                        <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                            <Button x:Name="ShareDiscordButton" Click="OnShareOnDiscordClick" Style="{StaticResource LwVishkarGoldButtonStyle}" Padding="14,7" ToolTipService.ToolTip="Shares this squad to your active Discord Voice Channel (or DMs you if not in a call)">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE72D;" FontSize="13" Foreground="{StaticResource LwVishkarGoldBrush}" />
+                                    <TextBlock x:Name="ShareDiscordButtonText" Text="Share on Discord" FontSize="12" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CopyCodeButton" Content="Copy 6-Char Code" Click="OnCopyCodeClick" CornerRadius="7" Padding="12,7" />
+                            <Button x:Name="CopyLinkButton" Content="Copy Join Link" Click="OnCopyLinkClick" CornerRadius="7" Padding="12,7" />
+                            <Button x:Name="ToggleChangeLockButton" Content="Change Lock" Click="OnToggleChangeLockClick" CornerRadius="7" Padding="12,7" Visibility="Collapsed" />
+                        </toolkit:WrapPanel>
+
+                        <!-- Leader-Only Live Auth / Lock Editor (Change Lock AFTER Party Creation) -->
+                        <Border
+                            x:Name="LiveLockEditorPanel"
+                            Visibility="Collapsed"
+                            CornerRadius="10"
+                            Padding="14,12"
+                            Background="#44080F1C"
+                            BorderBrush="#45D9B35F"
+                            BorderThickness="1">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Update Squad Lock (Live — Keeps Same Room Code)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource LwVishkarGoldBrush}" />
+                                <toolkit:WrapPanel HorizontalSpacing="10" VerticalSpacing="8">
+                                    <ComboBox x:Name="LiveLockModeCombo" Width="190" SelectionChanged="OnLiveLockModeChanged">
+                                        <ComboBoxItem Content="Open (No Lock)" />
+                                        <ComboBoxItem Content="Passcode Lock" />
+                                        <ComboBoxItem Content="Animal Picture Lock" />
+                                    </ComboBox>
+                                    <TextBox x:Name="LivePasscodeBox" Width="210" PlaceholderText="New secret passcode..." Visibility="Collapsed" />
+                                    <Button Content="Apply Lock Change" Click="OnApplyLiveLockClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="14,7" />
+                                </toolkit:WrapPanel>
+
+                                <StackPanel x:Name="LiveAnimalPickerPanel" Spacing="6" Visibility="Collapsed">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="Pick new secret animal:" FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" VerticalAlignment="Center" />
+                                        <Button Content="Shuffle" Click="OnShuffleLiveAnimalsClick" CornerRadius="6" FontSize="11" Padding="10,3" />
+                                    </StackPanel>
+                                    <ItemsControl x:Name="LiveAnimalGrid">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="views:AnimalCardItem">
+                                                <Button
+                                                    Tag="{x:Bind Id}"
+                                                    Click="OnLiveAnimalCardClick"
+                                                    Padding="6"
+                                                    CornerRadius="8"
+                                                    Width="104"
+                                                    Background="{x:Bind CardBgBrush, Mode=OneWay}"
+                                                    BorderBrush="{x:Bind CardBorderBrush, Mode=OneWay}"
+                                                    BorderThickness="1.5">
+                                                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                        <Border Width="86" Height="56" CornerRadius="6" Background="#241E293B">
+                                                            <Grid>
+                                                                <TextBlock Text="{x:Bind FallbackEmoji}" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                <Image Source="{x:Bind ThumbnailSource}" Stretch="UniformToFill" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <TextBlock Text="{x:Bind DisplayName}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                    </Grid>
-
-                    <ToggleSwitch
-                        x:Name="UseDiscordIdentityToggle"
-                        Header="Use Discord Profile Details (LWDB username, profile picture &amp; derived color when linked)"
-                        Toggled="OnIdentityModeToggled" />
-
-                    <!-- Base Profile Controls (Custom Username + Accent Color Swatches) -->
-                    <StackPanel x:Name="BaseIdentityControlsPanel" Spacing="10">
-                        <toolkit:WrapPanel HorizontalSpacing="10" VerticalSpacing="8">
-                            <TextBox x:Name="CustomNameBox" Header="Display Name" Width="220" PlaceholderText="e.g. CaptainCross" />
-                            <Button Content="Save Identity" Click="OnSaveIdentityClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="14,7" VerticalAlignment="Bottom" />
-                        </toolkit:WrapPanel>
-
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="Preferred Accent Color:" FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Tag="#28C8FF" Click="OnColorSwatchClick" Width="32" Height="32" CornerRadius="16" Background="#28C8FF" BorderBrush="#F4F1EA" BorderThickness="1.5" ToolTipService.ToolTip="Hard Light Cyan" />
-                                <Button Tag="#D9B35F" Click="OnColorSwatchClick" Width="32" Height="32" CornerRadius="16" Background="#D9B35F" BorderBrush="#F4F1EA" BorderThickness="1.5" ToolTipService.ToolTip="Vishkar Gold" />
-                                <Button Tag="#22C55E" Click="OnColorSwatchClick" Width="32" Height="32" CornerRadius="16" Background="#22C55E" BorderBrush="#F4F1EA" BorderThickness="1.5" ToolTipService.ToolTip="Emerald" />
-                                <Button Tag="#F97316" Click="OnColorSwatchClick" Width="32" Height="32" CornerRadius="16" Background="#F97316" BorderBrush="#F4F1EA" BorderThickness="1.5" ToolTipService.ToolTip="Overwatch Orange" />
-                                <Button Tag="#A855F7" Click="OnColorSwatchClick" Width="32" Height="32" CornerRadius="16" Background="#A855F7" BorderBrush="#F4F1EA" BorderThickness="1.5" ToolTipService.ToolTip="Violet" />
-                                <Button Tag="#EF4444" Click="OnColorSwatchClick" Width="32" Height="32" CornerRadius="16" Background="#EF4444" BorderBrush="#F4F1EA" BorderThickness="1.5" ToolTipService.ToolTip="Crimson" />
-                            </StackPanel>
-                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
-            </Border>
+                </Border>
 
-            <!-- 2. Create Party Invite + Party Lock + Non-Discord Public Link Option -->
-            <Border Style="{StaticResource LwCardBorderStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Invite Friends (Party Leader)" Style="{StaticResource LwSectionHeaderStyle}" />
+                <!-- Active Squad Roster (Up to 6 Real Players — Leader Has Promote & Kick) -->
+                <Border Style="{StaticResource LwCardBorderStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="PartyHeaderText" Text="Active Squad (1 / 6)" Style="{StaticResource LwSectionHeaderStyle}" Margin="0" />
 
-                    <ToggleSwitch
-                        x:Name="AllowPublicLinkToggle"
-                        Header="Allow LWDB bot to share join link with non-Discord friends if they explicitly ask for it"
-                        Toggled="OnAllowPublicLinkToggled" />
+                        <ListView x:Name="PartyMembersListView" SelectionMode="None">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0,3" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="views:PartyMemberRowItem">
+                                    <Border CornerRadius="8" Padding="12,8" Background="#20141E2F" BorderBrush="#2664748B" BorderThickness="1">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
 
-                    <toolkit:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <TextBlock Text="Party Lock:" VerticalAlignment="Center" Foreground="{StaticResource LwCeramicWhiteBrush}" FontWeight="SemiBold" />
-                            <ComboBox x:Name="CreateLockModeCombo" Width="195" SelectionChanged="OnCreateLockModeChanged">
-                                <ComboBoxItem Content="Open (No Lock)" />
-                                <ComboBoxItem Content="Passcode Lock" />
-                                <ComboBoxItem Content="Animal Picture Lock" />
-                            </ComboBox>
-                        </StackPanel>
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind Slot}" FontWeight="Bold" Foreground="{StaticResource LwVishkarGoldBrush}" Width="16" VerticalAlignment="Center" />
+                                                <Border Width="32" Height="32" CornerRadius="16" BorderThickness="1.8" BorderBrush="{x:Bind RingBrush}" Background="{x:Bind AvatarBgBrush}">
+                                                    <Grid>
+                                                        <TextBlock Text="{x:Bind Initials}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <Ellipse Width="28" Height="28" Visibility="{x:Bind AvatarVisibility}">
+                                                            <Ellipse.Fill>
+                                                                <ImageBrush ImageSource="{x:Bind AvatarSource}" Stretch="UniformToFill" />
+                                                            </Ellipse.Fill>
+                                                        </Ellipse>
+                                                    </Grid>
+                                                </Border>
+                                            </StackPanel>
 
-                        <TextBox
-                            x:Name="CreatePasscodeBox"
-                            Width="210"
-                            PlaceholderText="Enter secret passcode..."
-                            Visibility="Collapsed" />
-                    </toolkit:WrapPanel>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                                                    <Border CornerRadius="5" Padding="6,1" Background="{x:Bind RoleBadgeBgBrush}">
+                                                        <TextBlock Text="{x:Bind Role}" FontSize="10" FontWeight="Bold" Foreground="{x:Bind RoleBadgeFgBrush}" />
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock Text="{x:Bind PingSummary}" FontSize="11" Foreground="{StaticResource LwCoolSteelBrush}" />
+                                            </StackPanel>
 
-                    <!-- Live Web Animal Picture Lock Picker (Leader) -->
-                    <StackPanel x:Name="CreateAnimalPickerPanel" Spacing="6" Visibility="Collapsed">
-                        <TextBlock x:Name="CreateAnimalPromptText" Text="Pick your secret animal (share the animal name over voice chat so only your friends can unlock):" FontSize="12" Foreground="{StaticResource LwVishkarGoldBrush}" TextWrapping="WrapWholeWords" />
-                        <ItemsControl x:Name="CreateAnimalGrid">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="views:AnimalCardItem">
-                                    <Button
-                                        Tag="{x:Bind Id}"
-                                        Click="OnCreateAnimalCardClick"
-                                        Padding="6"
-                                        CornerRadius="8"
-                                        Width="112"
-                                        Background="{x:Bind CardBgBrush, Mode=OneWay}"
-                                        BorderBrush="{x:Bind CardBorderBrush, Mode=OneWay}"
-                                        BorderThickness="1.5">
-                                        <StackPanel Spacing="4" HorizontalAlignment="Center">
-                                            <Border Width="94" Height="64" CornerRadius="6" Background="#241E293B">
-                                                <Grid>
-                                                    <TextBlock Text="{x:Bind FallbackEmoji}" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    <Image Source="{x:Bind ThumbnailSource}" Stretch="UniformToFill" />
-                                                </Grid>
-                                            </Border>
-                                            <TextBlock Text="{x:Bind DisplayName}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
+                                            <!-- Leader-Only Promote & Kick Actions (Hidden on Self & for Non-Leaders) -->
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="{x:Bind LeaderActionsVisibility}">
+                                                <Button
+                                                    Content="Promote"
+                                                    Tag="{x:Bind ClientId}"
+                                                    Click="OnPromoteMemberClick"
+                                                    CornerRadius="6"
+                                                    Padding="10,5"
+                                                    FontSize="11.5"
+                                                    ToolTipService.ToolTip="Transfer Squad Leadership to this teammate" />
+                                                <Button
+                                                    Content="Kick"
+                                                    Tag="{x:Bind ClientId}"
+                                                    Click="OnKickMemberClick"
+                                                    CornerRadius="6"
+                                                    Padding="10,5"
+                                                    FontSize="11.5"
+                                                    Background="#40EF4444"
+                                                    BorderBrush="#88EF4444"
+                                                    Foreground="#FCA5A5"
+                                                    ToolTipService.ToolTip="Remove this teammate from the squad" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ListView.ItemTemplate>
+                        </ListView>
                     </StackPanel>
+                </Border>
+            </StackPanel>
 
-                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                        <Button Content="Create Party Invite" Click="OnCreateInviteClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="14,7" />
-                        <Button x:Name="CopyCodeButton" Content="Copy Invite Code" Click="OnCopyCodeClick" IsEnabled="False" CornerRadius="6" />
-                        <Button x:Name="LeavePartyButton" Content="Leave Party" Click="OnLeavePartyClick" IsEnabled="False" CornerRadius="6" />
-                    </toolkit:WrapPanel>
-
-                    <TextBox x:Name="InviteCodeBox" Header="Party Invite Code (Paste to Friends or Discord)" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" PlaceholderText="Click 'Create Party Invite' to generate a code..." />
-                    <TextBox x:Name="InviteUriBox" Header="Direct Link" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" PlaceholderText="lightwatch://sync/v1/..." />
-                </StackPanel>
-            </Border>
-
-            <!-- 3. Join a Friend's Party (Auto-Detects Passcode or Animal Picture Lock) -->
-            <Border Style="{StaticResource LwCardBorderStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Join a Friend's Party" Style="{StaticResource LwSectionHeaderStyle}" />
-                    <TextBox x:Name="JoinCodeBox" Header="Paste Friend's Invite Code or Link" PlaceholderText="LW1-eyJ2IjoyLC..." FontFamily="Cascadia Mono, Consolas" TextChanged="OnJoinCodeTextChanged" />
-
-                    <!-- Auto-Revealed Passcode Unlock Box -->
-                    <TextBox
-                        x:Name="JoinPasscodeBox"
-                        Header="Party Passcode Required"
-                        PlaceholderText="Type the passcode shared by your party leader..."
-                        Visibility="Collapsed" />
-
-                    <!-- Auto-Revealed Animal Picture Unlock Grid -->
-                    <StackPanel x:Name="JoinAnimalPickerPanel" Spacing="6" Visibility="Collapsed">
-                        <TextBlock Text="Animal Picture Lock — click the secret animal your party leader told you:" FontSize="12" Foreground="{StaticResource LwVishkarGoldBrush}" TextWrapping="WrapWholeWords" />
-                        <ItemsControl x:Name="JoinAnimalGrid">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="views:AnimalCardItem">
-                                    <Button
-                                        Tag="{x:Bind Id}"
-                                        Click="OnJoinAnimalCardClick"
-                                        Padding="6"
-                                        CornerRadius="8"
-                                        Width="112"
-                                        Background="{x:Bind CardBgBrush, Mode=OneWay}"
-                                        BorderBrush="{x:Bind CardBorderBrush, Mode=OneWay}"
-                                        BorderThickness="1.5">
-                                        <StackPanel Spacing="4" HorizontalAlignment="Center">
-                                            <Border Width="94" Height="64" CornerRadius="6" Background="#241E293B">
-                                                <Grid>
-                                                    <TextBlock Text="{x:Bind FallbackEmoji}" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    <Image Source="{x:Bind ThumbnailSource}" Stretch="UniformToFill" />
-                                                </Grid>
-                                            </Border>
-                                            <TextBlock Text="{x:Bind DisplayName}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="Join &amp; Sync Servers" Click="OnJoinPartyClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="14,7" />
-                    </StackPanel>
-                    <TextBlock x:Name="InviteFeedbackText" FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
-                </StackPanel>
-            </Border>
-
-            <!-- 4. Active Party Roster -->
-            <Border Style="{StaticResource LwCardBorderStyle}">
-                <StackPanel Spacing="10">
-                    <TextBlock x:Name="PartyHeaderText" Text="Active Party (0 / 6)" Style="{StaticResource LwSectionHeaderStyle}" />
-                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                        <TextBox x:Name="AddFriendBox" Width="250" PlaceholderText="Friend name (leave blank for Teammate #)" />
-                        <Button Content="Add Friend to Party" Click="OnAddFriendClick" CornerRadius="6" />
-                    </toolkit:WrapPanel>
-
-                    <ListView x:Name="PartyMembersListView" SelectionMode="None" MaxHeight="200">
-                        <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="squad:SquadMember">
-                                <StackPanel Orientation="Horizontal" Spacing="12" Padding="4,6">
-                                    <TextBlock Text="{x:Bind Slot}" FontWeight="Bold" Foreground="{StaticResource LwVishkarGoldBrush}" Width="22" />
-                                    <TextBlock Text="{x:Bind Label}" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" Width="200" />
-                                    <TextBlock Text="{x:Bind Role}" Foreground="{StaticResource LwCoolSteelBrush}" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                </StackPanel>
-            </Border>
+            <!-- Shared Status / Feedback Strip -->
+            <TextBlock x:Name="InviteFeedbackText" FontSize="12.5" Foreground="{StaticResource LwHardLightCyanBrush}" TextWrapping="WrapWholeWords" Margin="4,0" />
         </StackPanel>
     </ScrollViewer>
 </Page>

@@ -1,7 +1,7 @@
 <!-- File: Project-LightWatch-App/src/LightWatch.App/Views/DashboardPage.xaml -->
-<!-- Purpose: Phase 2.3 Server Control — 4 independent TeachingTip popups (zero animation race), -->
-<!--          full-width Explorer-style sort headers, 1-click Copy Rules for Discord, gold-rimmed -->
-<!--          Test Ping, frosted List/Map toggle, 3 Profiles, and Global Map. -->
+<!-- Purpose: Server Control — dynamic 1-8 Profile Bar + Manage Profiles editor, live -->
+<!--          progressive ping streaming, LWS reliability % subtext, Overwatch.exe InfoBar, -->
+<!--          and upgraded 4-step Onboarding TeachingTips with explicit 3-state markers. -->
 <Page
     x:Class="LightWatch.App.Views.DashboardPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -10,15 +10,30 @@
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:views="using:LightWatch.App.Views">
 
-    <Grid RowSpacing="12">
+    <Grid RowSpacing="10">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Header Card: Wraps cleanly onto 2 lines when window is narrowed -->
-        <Border Grid.Row="0" Style="{StaticResource LwCardBorderStyle}">
+        <!-- Persistent Overwatch.exe Not Found Alert -->
+        <InfoBar
+            x:Name="OwMissingInfoBar"
+            Grid.Row="0"
+            IsOpen="False"
+            IsClosable="True"
+            Severity="Warning"
+            Title="Overwatch.exe Not Found"
+            Message="Server blocks won't apply until LightWatch knows where Overwatch.exe is installed.">
+            <InfoBar.ActionButton>
+                <Button Content="Browse Overwatch.exe" Click="OnLocateOverwatchClick" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
+        <!-- Header Card -->
+        <Border Grid.Row="1" Style="{StaticResource LwCardBorderStyle}">
             <Grid RowSpacing="12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -34,7 +49,6 @@
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <ProgressRing x:Name="SweepSpinner" IsActive="False" Width="20" Height="20" Visibility="Collapsed" />
 
-                        <!-- Gold-Rimmed Frosted Obsidian "Test Ping" Button -->
                         <Button x:Name="SweepButton" Click="OnRunSweepClick" Style="{StaticResource LwVishkarGoldButtonStyle}" Padding="16,7">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <FontIcon Glyph="&#xE9D9;" FontSize="14" Foreground="{StaticResource LwVishkarGoldBrush}" />
@@ -42,7 +56,6 @@
                             </StackPanel>
                         </Button>
 
-                        <!-- 1-Click Copy Active Server Rules for Discord -->
                         <Button
                             x:Name="CopyRulesButton"
                             Click="OnCopyRulesForDiscordClick"
@@ -57,7 +70,6 @@
                             </StackPanel>
                         </Button>
 
-                        <!-- Frosted Capsule List | Map Toggle -->
                         <Border CornerRadius="16" BorderBrush="#4828C8FF" BorderThickness="1" Background="#AA0A111D" Padding="3">
                             <StackPanel Orientation="Horizontal" Spacing="2">
                                 <Button x:Name="ListViewToggleBtn" Content="List" Click="OnShowListViewClick" Padding="14,5" CornerRadius="13" BorderThickness="0" FontSize="12" FontWeight="SemiBold" />
@@ -67,42 +79,72 @@
                     </StackPanel>
                 </toolkit:WrapPanel>
 
-                <!-- 3 Customizable Profiles Bar -->
-                <toolkit:WrapPanel Grid.Row="1" HorizontalSpacing="8" VerticalSpacing="8">
-                    <Button x:Name="Profile1Btn" Tag="1" Click="OnProfileClick" Padding="14,7" CornerRadius="8" BorderThickness="1.3">
-                        <TextBlock x:Name="Profile1Text" Text="1: East Asia" FontSize="12" FontWeight="SemiBold" />
-                    </Button>
-                    <Button x:Name="Profile2Btn" Tag="2" Click="OnProfileClick" Padding="14,7" CornerRadius="8" BorderThickness="1.3">
-                        <TextBlock x:Name="Profile2Text" Text="2: EU Ranked" FontSize="12" FontWeight="SemiBold" />
-                    </Button>
-                    <Button x:Name="Profile3Btn" Tag="3" Click="OnProfileClick" Padding="14,7" CornerRadius="8" BorderThickness="1.3">
-                        <TextBlock x:Name="Profile3Text" Text="3: Custom" FontSize="12" FontWeight="SemiBold" />
-                    </Button>
-                    <Button x:Name="ResetAllBtn" Content="Reset All to Default" Click="OnResetAllClick" Padding="12,7" CornerRadius="8" FontSize="12" Background="#66141E2F" BorderBrush="#3864748B" />
-                </toolkit:WrapPanel>
+                <!-- Dynamic Server Profiles Bar (Create / Delete / Pre-Configure) -->
+                <StackPanel x:Name="ProfilesBarContainer" Grid.Row="1" Spacing="8">
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                        <ItemsControl x:Name="ProfilesItemsControl">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="views:ProfilePillItem">
+                                    <Button
+                                        Tag="{x:Bind Slot}"
+                                        Click="OnDynamicProfileClick"
+                                        Padding="13,7"
+                                        CornerRadius="8"
+                                        BorderThickness="1.3"
+                                        Background="{x:Bind BgBrush}"
+                                        BorderBrush="{x:Bind BorderBrush}"
+                                        ToolTipService.ToolTip="{x:Bind TooltipText}">
+                                        <TextBlock Text="{x:Bind Label}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button
+                            x:Name="ManageProfilesBtn"
+                            Click="OnManageProfilesClick"
+                            Padding="12,7"
+                            CornerRadius="8"
+                            Background="#551E293B"
+                            BorderBrush="#66D9B35F"
+                            BorderThickness="1"
+                            ToolTipService.ToolTip="Create, delete, rename, or pre-configure Force/Block/No-Filter rules for your profiles">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE70F;" FontSize="12" Foreground="{StaticResource LwVishkarGoldBrush}" />
+                                <TextBlock Text="Manage Profiles" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="ResetAllBtn" Content="Reset All" Click="OnResetAllClick" Padding="12,7" CornerRadius="8" FontSize="12" Background="#66141E2F" BorderBrush="#3864748B" />
+                    </toolkit:WrapPanel>
+                </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Micro-Instruction Line -->
+        <!-- Explicit 3-State Filter Interaction Markers -->
         <TextBlock
-            Grid.Row="1"
-            Text="Instant Apply • Click any server to toggle Preferred (Green) / Blocked (Red) • Double-click to reset to Default"
+            Grid.Row="2"
+            Text="Instant Apply  •  1st Click: Force (Green ✓)  •  2nd Click: Block (Red ✕)  •  Double-Click: No Filter (Default)"
             FontSize="12"
             Foreground="{StaticResource LwCoolSteelBrush}"
             TextWrapping="WrapWholeWords"
             Margin="4,0" />
 
         <!-- Primary View Area: Sortable Server List OR Holographic Global Map -->
-        <Border Grid.Row="2" Style="{StaticResource LwCardBorderStyle}" Padding="10">
+        <Border Grid.Row="3" Style="{StaticResource LwCardBorderStyle}" Padding="10">
             <Grid>
-                <!-- LIST VIEW -->
                 <Grid x:Name="ServerListContainer" RowSpacing="6">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- Full-Width Windows Explorer / Excel Style Sortable Column Headers -->
+                    <!-- Full-Width Sortable Column Headers -->
                     <Border x:Name="ServerHeaderBar" Grid.Row="0" CornerRadius="6" Background="#3A0B1320" BorderBrush="#2A28C8FF" BorderThickness="0,0,0,1" Padding="4,2">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -114,40 +156,22 @@
                                 <ColumnDefinition Width="122" />
                             </Grid.ColumnDefinitions>
 
-                            <Button Grid.Column="0" Tag="Server" Click="OnSortColumnClick"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                    Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0"
-                                    CornerRadius="4,0,0,4" Padding="10,7">
+                            <Button Grid.Column="0" Tag="Server" Click="OnSortColumnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0" CornerRadius="4,0,0,4" Padding="10,7">
                                 <TextBlock x:Name="SortHeaderServer" Text="SERVER" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                             </Button>
-                            <Button Grid.Column="1" Tag="Region" Click="OnSortColumnClick"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                    Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0"
-                                    CornerRadius="0" Padding="10,7">
+                            <Button Grid.Column="1" Tag="Region" Click="OnSortColumnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0" CornerRadius="0" Padding="10,7">
                                 <TextBlock x:Name="SortHeaderRegion" Text="REGION" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                             </Button>
-                            <Button Grid.Column="2" Tag="Ping" Click="OnSortColumnClick"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                    Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0"
-                                    CornerRadius="0" Padding="10,7">
+                            <Button Grid.Column="2" Tag="Ping" Click="OnSortColumnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0" CornerRadius="0" Padding="10,7">
                                 <TextBlock x:Name="SortHeaderPing" Text="PING" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                             </Button>
-                            <Button Grid.Column="3" Tag="Stability" Click="OnSortColumnClick"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                    Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0"
-                                    CornerRadius="0" Padding="10,7">
+                            <Button Grid.Column="3" Tag="Stability" Click="OnSortColumnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0" CornerRadius="0" Padding="10,7">
                                 <TextBlock x:Name="SortHeaderStability" Text="STABILITY" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                             </Button>
-                            <Button Grid.Column="4" Tag="Loss" Click="OnSortColumnClick"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                    Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0"
-                                    CornerRadius="0" Padding="10,7">
+                            <Button Grid.Column="4" Tag="Loss" Click="OnSortColumnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderBrush="#2664748B" BorderThickness="0,0,1,0" CornerRadius="0" Padding="10,7">
                                 <TextBlock x:Name="SortHeaderLoss" Text="LOSS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                             </Button>
-                            <Button Grid.Column="5" Tag="Status" Click="OnSortColumnClick"
-                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Right"
-                                    Background="Transparent" BorderThickness="0"
-                                    CornerRadius="0,4,4,0" Padding="10,7">
+                            <Button Grid.Column="5" Tag="Status" Click="OnSortColumnClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Right" Background="Transparent" BorderThickness="0" CornerRadius="0,4,4,0" Padding="10,7">
                                 <TextBlock x:Name="SortHeaderStatus" Text="STATUS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                             </Button>
                         </Grid>
@@ -176,7 +200,8 @@
                                     Tapped="OnServerRowTapped"
                                     DoubleTapped="OnServerRowDoubleTapped"
                                     PointerEntered="OnServerRowPointerEntered"
-                                    PointerExited="OnServerRowPointerExited">
+                                    PointerExited="OnServerRowPointerExited"
+                                    ToolTipService.ToolTip="{x:Bind ReliabilityTooltip}">
 
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -188,14 +213,13 @@
                                             <ColumnDefinition Width="114" />
                                         </Grid.ColumnDefinitions>
 
-                                        <!-- Flag + Friendly Server Name -->
                                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                                             <Border CornerRadius="4" Width="26" Height="19" Background="#24FFFFFF" BorderBrush="#40FFFFFF" BorderThickness="0.5">
                                                 <Image Source="{x:Bind FlagImageSource}" Stretch="UniformToFill" />
                                             </Border>
                                             <StackPanel VerticalAlignment="Center">
                                                 <TextBlock Text="{x:Bind DisplayName}" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{x:Bind CodeUpper}" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{StaticResource LwCoolSteelBrush}" />
+                                                <TextBlock Text="{x:Bind CodeAndReliability}" FontSize="11" FontFamily="Cascadia Mono, Consolas" Foreground="{StaticResource LwCoolSteelBrush}" />
                                             </StackPanel>
                                         </StackPanel>
 
@@ -204,7 +228,6 @@
                                         <TextBlock Grid.Column="3" Text="{x:Bind JitterText, Mode=OneWay}" Foreground="{StaticResource LwCoolSteelBrush}" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="4" Text="{x:Bind LossText, Mode=OneWay}" Foreground="{StaticResource LwCoolSteelBrush}" VerticalAlignment="Center" />
 
-                                        <!-- Dual-Coded Status Pill -->
                                         <Border
                                             Grid.Column="5"
                                             HorizontalAlignment="Right"
@@ -232,11 +255,11 @@
             </Grid>
         </Border>
 
-        <!-- 4 Independent First-Run Onboarding TeachingTips (Zero Popup Animation Race) -->
+        <!-- 4 Independent First-Run Onboarding TeachingTips -->
         <TeachingTip
             x:Name="OnboardingTip1"
             Title="1/4 • Test Your Ping"
-            Subtitle="Click Test Ping once to measure latency and stability to every Overwatch server."
+            Subtitle="Click Test Ping once to measure latency and stability to your closest Overwatch servers first."
             IsLightDismissEnabled="False"
             PreferredPlacement="Bottom"
             ActionButtonContent="Next"
@@ -246,8 +269,8 @@
 
         <TeachingTip
             x:Name="OnboardingTip2"
-            Title="2/4 • 1-Click Server Control"
-            Subtitle="Click any server row below to mark it Preferred (Green) or Blocked (Red). Double-click resets it to Default. Rules apply automatically — no Apply button needed."
+            Title="2/4 • Enable, Block, or Clear Server Filters"
+            Subtitle="• 1st Click = FORCE / PREFERRED (Green ✓) — routes only to green servers.&#x0a;• 2nd Click = BLOCK / DENY (Red ✕) — blocks this specific server.&#x0a;• Double-Click = NO FILTER (Default) — removes any filter on this server.&#x0a;Changes engage automatically — no Apply button needed."
             IsLightDismissEnabled="False"
             PreferredPlacement="Bottom"
             ActionButtonContent="Next"
@@ -257,8 +280,8 @@
 
         <TeachingTip
             x:Name="OnboardingTip3"
-            Title="3/4 • 3 Profiles &amp; Shortcuts"
-            Subtitle="Switch setups instantly using Profiles 1–3 or your in-game keyboard shortcuts. Tip: enable blocks BEFORE launching Overwatch for 100% accuracy."
+            Title="3/4 • Custom Server Profiles &amp; Hotkeys"
+            Subtitle="Use Manage Profiles to create, delete, or pre-configure Force/Block rules for each profile. Profiles 1–3 can also be toggled in-game via Hotkeys."
             IsLightDismissEnabled="False"
             PreferredPlacement="Bottom"
             ActionButtonContent="Next"
@@ -269,7 +292,7 @@
         <TeachingTip
             x:Name="OnboardingTip4"
             Title="4/4 • Emergency Panic Reset"
-            Subtitle="Playing with a friend in another region or stuck loading? Hit Panic Reset in the top bar (or press RCtrl + RAlt + Left) to clear all blocks in under 5ms."
+            Subtitle="Playing with a friend in another region or stuck loading? Hit Panic Reset in the top bar (or press RCtrl + RAlt + Left) to disengage all filters in under 5ms."
             IsLightDismissEnabled="False"
             PreferredPlacement="Bottom"
             ActionButtonContent="Got It!"

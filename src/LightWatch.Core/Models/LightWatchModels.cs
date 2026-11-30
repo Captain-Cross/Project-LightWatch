@@ -92,8 +92,20 @@ public sealed class DatacenterEntry
     [JsonPropertyName("cidrs_v6")]
     public List<string> CidrsV6 { get; set; } = new();
 
-    [JsonPropertyName("confidence_score")]
+        [JsonPropertyName("confidence_score")]
     public double ConfidenceScore { get; set; } = 0.85;
+
+    [JsonPropertyName("reliability_score")]
+    public int ReliabilityScore { get; set; } = 85;
+
+    [JsonPropertyName("community_upvotes")]
+    public int CommunityUpvotes { get; set; }
+
+    [JsonPropertyName("community_downvotes")]
+    public int CommunityDownvotes { get; set; }
+
+    [JsonPropertyName("community_leaks")]
+    public int CommunityLeaks { get; set; }
 
     [JsonPropertyName("notes")]
     public string Notes { get; set; } = string.Empty;
@@ -163,6 +175,9 @@ public sealed class MatchTeammate
 
     [JsonPropertyName("discord_linked")]
     public bool DiscordLinked { get; set; }
+
+    [JsonPropertyName("discord_user_id")]
+    public string? DiscordUserId { get; set; }
 
     [JsonPropertyName("avatar_url")]
     public string? AvatarUrl { get; set; }
@@ -301,6 +316,18 @@ public sealed class AppSettings
     public bool AllowPublicPartyLinkOnRequest { get; set; } = false;
 
     // LWDB Discord zero-OAuth bind state (public display name & avatar URL only — no OAuth token)
+        [JsonPropertyName("discord_user_id")]
+    public string? DiscordUserId { get; set; }
+
+    [JsonPropertyName("discord_username")]
+    public string? DiscordUsername { get; set; }
+
+    [JsonPropertyName("discord_guild_id")]
+    public string? DiscordGuildId { get; set; }
+
+    [JsonPropertyName("discord_action_token")]
+    public string? DiscordActionToken { get; set; }
+
     [JsonPropertyName("discord_callsign")]
     public string? DiscordCallsign { get; set; }
 
@@ -398,7 +425,8 @@ public sealed class ResolvedDatacenterInfo
 
 public sealed class MatchRecord
 {
-    public string MatchId { get; set; } = Guid.NewGuid().ToString("N");
+        public string MatchId { get; set; } = Guid.NewGuid().ToString("N");
+    public string? RoomId { get; set; }
     public DateTime StartUtc { get; set; } = DateTime.UtcNow;
     public DateTime? EndUtc { get; set; }
     public double DurationSeconds { get; set; }
@@ -421,3 +449,5 @@ public sealed class MatchRecord
     public string? UserConfirmedServerCode { get; set; }
     public DateTime LastSeenUtc { get; set; } = DateTime.UtcNow;
 }
+
+

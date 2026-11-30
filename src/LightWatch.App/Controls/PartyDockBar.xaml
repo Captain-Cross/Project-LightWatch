@@ -1,6 +1,6 @@
 <!-- File: Project-LightWatch-App/src/LightWatch.App/Controls/PartyDockBar.xaml -->
-<!-- Purpose: Overwatch-style persistent bottom party bar displaying active teammates, -->
-<!--          custom/Discord accent rings, and Overwatch's Predicted Match Server pill. -->
+<!-- Purpose: Persistent bottom squad bar displaying real Discord avatars, live LWS pill, -->
+<!--          Predicted Match Server, and role-aware Disband (Leader) / Leave (Member). -->
 <UserControl
     x:Class="LightWatch.App.Controls.PartyDockBar"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -26,10 +26,15 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- Party Count & Lock Indicator -->
-            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
-                <TextBlock x:Name="PartyBadgeHeader" Text="PARTY" FontSize="10" FontWeight="Bold" CharacterSpacing="60" Foreground="{StaticResource LwVishkarGoldBrush}" />
-                <TextBlock x:Name="PartyCountText" Text="1 / 6" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+            <!-- Squad Count & Live Relay Indicator -->
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                <TextBlock x:Name="PartyBadgeHeader" Text="SQUAD" FontSize="10" FontWeight="Bold" CharacterSpacing="60" Foreground="{StaticResource LwVishkarGoldBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock x:Name="PartyCountText" Text="1 / 6" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                    <Border x:Name="DockRelayPill" CornerRadius="4" Padding="5,1" Background="#2822C55E" VerticalAlignment="Center">
+                        <TextBlock x:Name="DockRelayText" Text="LIVE" FontSize="9" FontWeight="Bold" Foreground="#86EFAC" />
+                    </Border>
+                </StackPanel>
             </StackPanel>
 
             <!-- Active Teammate Avatars & Predicted Match Server -->
@@ -50,13 +55,20 @@
                                     Background="{x:Bind AvatarBgBrush}"
                                     BorderBrush="{x:Bind RingBrush}"
                                     BorderThickness="1.8">
-                                    <TextBlock
-                                        Text="{x:Bind Initials}"
-                                        FontSize="11"
-                                        FontWeight="Bold"
-                                        Foreground="{StaticResource LwCeramicWhiteBrush}"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center" />
+                                    <Grid>
+                                        <TextBlock
+                                            Text="{x:Bind Initials}"
+                                            FontSize="11"
+                                            FontWeight="Bold"
+                                            Foreground="{StaticResource LwCeramicWhiteBrush}"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center" />
+                                        <Ellipse Width="26" Height="26" Visibility="{x:Bind AvatarVisibility}">
+                                            <Ellipse.Fill>
+                                                <ImageBrush ImageSource="{x:Bind AvatarSource}" Stretch="UniformToFill" />
+                                            </Ellipse.Fill>
+                                        </Ellipse>
+                                    </Grid>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{x:Bind DisplayName}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
@@ -67,7 +79,6 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- Predicted Match Server Strip -->
                 <toolkit:WrapPanel HorizontalSpacing="10" VerticalSpacing="4">
                     <Border Padding="8,3" CornerRadius="6" Background="#2428C8FF" BorderBrush="#5528C8FF" BorderThickness="1">
                         <TextBlock x:Name="PredictedServerText" Text="Likely Match Server: Run Test Ping to predict" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource LwHardLightCyanGlowBrush}" />
@@ -78,14 +89,16 @@
                 </toolkit:WrapPanel>
             </StackPanel>
 
-            <!-- Leave Party -->
+            <!-- Disband (Leader) or Leave (Member) -->
             <Button
+                x:Name="DockLeaveOrDisbandBtn"
                 Grid.Column="2"
                 Content="Leave"
                 Click="OnLeavePartyClick"
                 Padding="12,5"
                 CornerRadius="6"
-                FontSize="11"
+                FontSize="11.5"
+                FontWeight="SemiBold"
                 VerticalAlignment="Center" />
         </Grid>
     </Border>

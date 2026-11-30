@@ -1,11 +1,13 @@
 // File: Project-LightWatch-App/src/LightWatch.App/MainWindow.xaml.cs
-// Purpose: MainWindow code-behind — binds Locked Logo #3, wires SystemTrayService &
-//          minimize-to-tray behavior, hosts the Startup Restore Rules visual chart banner,
-//          shows/hides ConsoleNavItem, and coordinates Servers List <-> Map + Onboarding.
+// Purpose: MainWindow code-behind — DPI-aware min window size (980x660 DIPs),
+//          DISENGAGED/ENGAGED/BYPASSED status pill, Hotkeys/Squad/Match History routing,
+//          SystemTrayService, 1-click lightwatch:// Auto-Bind & Join deep links.
 
+using System.Runtime.InteropServices;
 using LightWatch.App.Services;
 using LightWatch.App.Views;
 using LightWatch.Core.Models;
+using LightWatch.Core.Squad;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
@@ -15,13 +17,21 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.UI;
+using WinRT.Interop;
 
 namespace LightWatch.App;
 
 public sealed partial class MainWindow : Window
 {
+    private const int MinWidthDips = 980;
+    private const int MinHeightDips = 660;
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hWnd);
+
     private readonly SystemTrayService _trayService;
     private bool _isExiting;
+    private bool _wasPanicBypassed;
 
     public event Action? ServersMapViewToggleRequested;
     public event Action? ReplayTutorialRequested;
@@ -35,23 +45,26 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        AppWindow.Resize(new SizeInt32(1200, 780));
+        AppWindow.Resize(new SizeInt32(1220, 800));
+        ApplyMinimumWindowBounds();
+        AppWindow.Changed += (_, args) =>
+        {
+            if (args.DidSizeChange || args.DidPositionChange) ApplyMinimumWindowBounds();
+        };
         AppWindow.Closing += OnAppWindowClosing;
 
         ApplyBrandIcons();
         ApplyBackdropStyle(App.Runtime.Settings.BackdropStyle);
         ConsoleNavItem.Visibility = App.Runtime.Settings.AdvancedLogMode ? Visibility.Visible : Visibility.Collapsed;
 
-        // Wire System Tray icon & quick menu
         string icoPath = System.IO.Path.Combine(App.Runtime.AppBaseDirectory, "Assets", "LightWatch.ico");
         _trayService = new SystemTrayService(icoPath, GetTrayMenuSnapshot);
         _trayService.OpenRequested += () => DispatcherQueue.TryEnqueue(ShowAndActivate);
         _trayService.ProfileRequested += slot => DispatcherQueue.TryEnqueue(() => App.Runtime.ActivateProfile(slot));
-        _trayService.PanicRequested += () => DispatcherQueue.TryEnqueue(() => App.Runtime.TriggerPanicDisconnect());
+        _trayService.PanicRequested += () => DispatcherQueue.TryEnqueue(() => TriggerPanicFromUi());
         _trayService.QuitRequested += () => DispatcherQueue.TryEnqueue(ExitApplication);
         _trayService.Start();
 
-        // Wire Startup Restore Rules Banner
         StartupRestoreBanner.RestoreAccepted += remember => App.Runtime.ApplyRestoredLastSessionRules(remember);
         StartupRestoreBanner.RestoreDeclined += remember => App.Runtime.DeclineRestoredLastSessionRules(remember);
         if (App.Runtime.ShouldPromptRestoreLastBlockers())
@@ -65,6 +78,7 @@ public sealed partial class MainWindow : Window
         App.Runtime.DismissNewIpNotificationRequested += OnDismissNewIpRequested;
         App.Runtime.PendingDownvotesChanged += OnPendingDownvotesChanged;
         App.Runtime.PartyRosterChanged += OnPartyRosterChanged;
+        App.Runtime.RelayConnectionStateChanged += _ => DispatcherQueue.TryEnqueue(() => PartyDock.RefreshFromRuntime());
         App.Runtime.AdvancedLogModeChanged += OnAdvancedLogModeChanged;
 
         Closed += (_, _) => _trayService.Dispose();
@@ -74,13 +88,139 @@ public sealed partial class MainWindow : Window
         ContentFrame.Navigate(typeof(DashboardPage));
     }
 
+    private void ApplyMinimumWindowBounds()
+    {
+        try
+        {
+            if (AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                IntPtr hwnd = WindowNative.GetWindowHandle(this);
+                uint dpi = hwnd != IntPtr.Zero ? GetDpiForWindow(hwnd) : 96;
+                double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+
+                int minW = (int)Math.Round(MinWidthDips * scale);
+                int minH = (int)Math.Round(MinHeightDips * scale);
+
+                if (presenter.PreferredMinimumWidth != minW) presenter.PreferredMinimumWidth = minW;
+                if (presenter.PreferredMinimumHeight != minH) presenter.PreferredMinimumHeight = minH;
+            }
+        }
+        catch { }
+    }
+
+    public void HandleDeepLinkUri(string rawUri)
+    {
+        if (string.IsNullOrWhiteSpace(rawUri)) return;
+
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            ShowAndActivate();
+
+            string trimmed = rawUri.Trim().Trim('"');
+            const string bindPrefix = "lightwatch://bind/";
+            const string joinPrefix = "lightwatch://join/";
+            const string syncPrefix = "lightwatch://sync/v1/";
+
+            if (trimmed.StartsWith(bindPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                string code = Uri.UnescapeDataString(trimmed[bindPrefix.Length..]).Trim().TrimEnd('/');
+                App.Runtime.Logs.Log("Party", "Received 1-click lightwatch://bind deep link — redeeming with LWS...");
+
+                LiveDiscordBindResult res = await App.Runtime.LiveRelay.RedeemDiscordBindCodeAsync(code);
+                if (res.Bound && !string.IsNullOrWhiteSpace(res.Callsign))
+                {
+                    App.Runtime.Settings.DiscordUserId = res.UserId;
+                    App.Runtime.Settings.DiscordUsername = res.Username;
+                    App.Runtime.Settings.DiscordCallsign = res.Callsign;
+                    App.Runtime.Settings.DiscordGuildId = res.GuildId;
+                    App.Runtime.Settings.DiscordAvatarUrl = res.AvatarUrl;
+                    App.Runtime.Settings.DiscordActionToken = res.ActionToken;
+                    App.Runtime.SaveSettings();
+                    App.Runtime.NotifyDiscordIdentityChanged(isNowLinked: true);
+
+                    NotificationHost.Show(new InAppNotificationRequest
+                    {
+                        Trigger = NotificationTriggerType.PartyActivity,
+                        Title = "DISCORD LINKED",
+                        Subtitle = $"Auto-linked as {res.Callsign} (zero-OAuth).",
+                        AutoDismissMs = 4200
+                    });
+                }
+                else
+                {
+                    NotificationHost.Show(new InAppNotificationRequest
+                    {
+                        Trigger = NotificationTriggerType.RecoverySuggestion,
+                        Title = "DISCORD LINK FAILED",
+                        Subtitle = res.Message ?? "Could not redeem bind code. Run /lw bind for a fresh code.",
+                        AutoDismissMs = 5000
+                    });
+                }
+
+                SelectNavByTag("Discord");
+                ContentFrame.Navigate(typeof(DiscordPage));
+                return;
+            }
+
+            if (trimmed.StartsWith(joinPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                string code = Uri.UnescapeDataString(trimmed[joinPrefix.Length..]).Trim().TrimEnd('/');
+                App.Runtime.Logs.Log("Party", $"Received lightwatch://join/{code} deep link — opening Squad tab.");
+                SelectNavByTag("Squad");
+                ContentFrame.Navigate(typeof(InvitePage), code);
+                return;
+            }
+
+            if (trimmed.StartsWith(syncPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                string code = Uri.UnescapeDataString(trimmed[syncPrefix.Length..]).Trim().TrimEnd('/');
+                App.Runtime.Logs.Log("Party", "Received lightwatch://sync deep link — opening Squad tab.");
+                SelectNavByTag("Squad");
+                ContentFrame.Navigate(typeof(InvitePage), code);
+            }
+        });
+    }
+
+    public void NavigateToDiscordHistory(string? highlightRoomId = null)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            SelectNavByTag("Discord");
+            ContentFrame.Navigate(typeof(DiscordPage), highlightRoomId);
+        });
+    }
+
+    public void NavigateToHotkeys()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            SelectNavByTag("Hotkeys");
+            if (ContentFrame.CurrentSourcePageType != typeof(HotkeysPage))
+            {
+                ContentFrame.Navigate(typeof(HotkeysPage));
+            }
+        });
+    }
+
+    private void SelectNavByTag(string tag)
+    {
+        foreach (object item in RootNavView.MenuItems.Concat(RootNavView.FooterMenuItems))
+        {
+            if (item is NavigationViewItem nav && string.Equals(nav.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                RootNavView.SelectedItem = nav;
+                return;
+            }
+        }
+    }
+
     private (string P1, string P2, string P3, string Status) GetTrayMenuSnapshot()
     {
         var profiles = App.Runtime.Settings.Profiles;
         string p1 = profiles.FirstOrDefault(p => p.Slot == 1)?.Name ?? "East Asia";
         string p2 = profiles.FirstOrDefault(p => p.Slot == 2)?.Name ?? "EU Ranked";
         string p3 = profiles.FirstOrDefault(p => p.Slot == 3)?.Name ?? "Custom";
-        string status = App.Runtime.FilterState == "ARMED" ? "Protected" : "Passive";
+        string status = App.Runtime.FilterState == "ARMED" ? "Engaged" : "Disengaged";
         return (p1, p2, p3, status);
     }
 
@@ -101,10 +241,7 @@ public sealed partial class MainWindow : Window
 
     public void NavigateToServersAndReplayTutorial()
     {
-        if (RootNavView.MenuItems.FirstOrDefault() is NavigationViewItem serversItem)
-        {
-            RootNavView.SelectedItem = serversItem;
-        }
+        SelectNavByTag("Servers");
 
         if (ContentFrame.CurrentSourcePageType != typeof(DashboardPage))
         {
@@ -129,16 +266,10 @@ public sealed partial class MainWindow : Window
     private void ApplyBrandIcons()
     {
         string icoPath = System.IO.Path.Combine(App.Runtime.AppBaseDirectory, "Assets", "LightWatch.ico");
-        if (File.Exists(icoPath))
-        {
-            AppWindow.SetIcon(icoPath);
-        }
+        if (File.Exists(icoPath)) AppWindow.SetIcon(icoPath);
 
         string pngPath = System.IO.Path.Combine(App.Runtime.AppBaseDirectory, "Assets", "LightWatchLogo.png");
-        if (File.Exists(pngPath))
-        {
-            TitleBarLogoImage.Source = new BitmapImage(new Uri(pngPath));
-        }
+        if (File.Exists(pngPath)) TitleBarLogoImage.Source = new BitmapImage(new Uri(pngPath));
     }
 
     public void ApplyBackdropStyle(string? style)
@@ -158,6 +289,7 @@ public sealed partial class MainWindow : Window
             ConsoleNavItem.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
             if (!enabled && ContentFrame.CurrentSourcePageType == typeof(ConsolePage))
             {
+                SelectNavByTag("Servers");
                 ContentFrame.Navigate(typeof(DashboardPage));
             }
         });
@@ -175,13 +307,14 @@ public sealed partial class MainWindow : Window
 
         Type targetPage = tag switch
         {
-            "Matches" => typeof(MatchesPage),
-            "Invite" => typeof(InvitePage),
-            "Discord" => typeof(DiscordPage),
-            "Privacy" => typeof(PrivacyPage),
-            "Console" => typeof(ConsolePage),
+            "Squad"    => typeof(InvitePage),
+            "Matches"  => typeof(MatchesPage),
+            "Hotkeys"  => typeof(HotkeysPage),
+            "Discord"  => typeof(DiscordPage),
+            "Privacy"  => typeof(PrivacyPage),
+            "Console"  => typeof(ConsolePage),
             "Settings" => typeof(SettingsPage),
-            _ => typeof(DashboardPage)
+            _          => typeof(DashboardPage)
         };
 
         if (ContentFrame.CurrentSourcePageType != targetPage)
@@ -190,12 +323,31 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void OnPanicClick(object sender, RoutedEventArgs e) => App.Runtime.TriggerPanicDisconnect();
-    private void OnReconnectClick(object sender, RoutedEventArgs e) => App.Runtime.TriggerReconnect();
+    private void TriggerPanicFromUi()
+    {
+        _wasPanicBypassed = true;
+        App.Runtime.TriggerPanicDisconnect();
+    }
+
+    private void OnPanicClick(object sender, RoutedEventArgs e) => TriggerPanicFromUi();
+
+    private void OnReconnectClick(object sender, RoutedEventArgs e)
+    {
+        _wasPanicBypassed = false;
+        App.Runtime.TriggerReconnect();
+    }
 
     private void OnNotificationRequested(InAppNotificationRequest req)
     {
-        DispatcherQueue.TryEnqueue(() => NotificationHost.Show(req));
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (req.Trigger == NotificationTriggerType.PanicDeactivated)
+            {
+                _wasPanicBypassed = true;
+                UpdateWfpBadge(App.Runtime.FilterState);
+            }
+            NotificationHost.Show(req);
+        });
     }
 
     private void OnDismissNewIpRequested()
@@ -210,26 +362,45 @@ public sealed partial class MainWindow : Window
 
     private void OnFilterStateChanged(string newState)
     {
-        DispatcherQueue.TryEnqueue(() => UpdateWfpBadge(newState));
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (newState == "ARMED") _wasPanicBypassed = false;
+            UpdateWfpBadge(newState);
+        });
     }
 
     private void UpdateWfpBadge(string state)
     {
         if (state == "ARMED")
         {
-            WfpStateText.Text = "PROTECTED";
+            int blockedCount = App.Runtime.Wfp.ArmedDatacenterCodes.Count;
+            WfpStateText.Text = blockedCount > 0 ? $"ENGAGED • {blockedCount} BLOCKED" : "ENGAGED";
             WfpStateText.Foreground = new SolidColorBrush(Color.FromArgb(255, 103, 232, 249));
-            WfpStateBadge.Background = new SolidColorBrush(Color.FromArgb(46, 40, 200, 255));
-            WfpStateBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(165, 40, 200, 255));
-            _trayService.UpdateTooltip($"Project LightWatch — Protected ({App.Runtime.Wfp.ActiveFilterCount} filters)");
+            WfpStateDot.Fill = new SolidColorBrush(Color.FromArgb(255, 34, 197, 94));
+            WfpStateBadge.Background = new SolidColorBrush(Color.FromArgb(48, 14, 165, 233));
+            WfpStateBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(190, 40, 200, 255));
+            ToolTipService.SetToolTip(WfpStateBadge, $"WFP kernel routing engaged ({App.Runtime.Wfp.ActiveFilterCount} active filters on Overwatch.exe)");
+            _trayService.UpdateTooltip($"Project LightWatch — Engaged ({blockedCount} server(s) filtered)");
+        }
+        else if (_wasPanicBypassed)
+        {
+            WfpStateText.Text = "BYPASSED";
+            WfpStateText.Foreground = new SolidColorBrush(Color.FromArgb(255, 253, 224, 71));
+            WfpStateDot.Fill = new SolidColorBrush(Color.FromArgb(255, 245, 158, 11));
+            WfpStateBadge.Background = new SolidColorBrush(Color.FromArgb(44, 245, 158, 11));
+            WfpStateBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(175, 245, 158, 11));
+            ToolTipService.SetToolTip(WfpStateBadge, "All filters cleared via Panic Reset — click Reconnect to restore your previous rules");
+            _trayService.UpdateTooltip("Project LightWatch — Bypassed (Panic Reset)");
         }
         else
         {
-            WfpStateText.Text = "PASSIVE";
+            WfpStateText.Text = "DISENGAGED";
             WfpStateText.Foreground = new SolidColorBrush(Color.FromArgb(255, 148, 163, 184));
-            WfpStateBadge.Background = new SolidColorBrush(Color.FromArgb(34, 148, 163, 184));
-            WfpStateBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(75, 148, 163, 184));
-            _trayService.UpdateTooltip("Project LightWatch — Passive");
+            WfpStateDot.Fill = new SolidColorBrush(Color.FromArgb(255, 100, 116, 139));
+            WfpStateBadge.Background = new SolidColorBrush(Color.FromArgb(34, 100, 116, 139));
+            WfpStateBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(90, 100, 116, 139));
+            ToolTipService.SetToolTip(WfpStateBadge, "No server filters active — Overwatch routes normally");
+            _trayService.UpdateTooltip("Project LightWatch — Disengaged");
         }
     }
 

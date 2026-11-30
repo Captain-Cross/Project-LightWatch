@@ -1,6 +1,6 @@
 <!-- File: Project-LightWatch-App/src/LightWatch.App/Views/MatchesPage.xaml -->
-<!-- Purpose: Phase 2.3 Matches view — This Session vs. All-Time Local History toggle, -->
-<!--          1-click Copy for Discord recap, AutoSuggestBox server autofill, and match ledger. -->
+<!-- Purpose: Match History — Session vs. All-Time toggle, clickable Squad Teammates pill -->
+<!--          jumping directly to Discord Team-Up History, AutoSuggestBox tagging, and empty state. -->
 <Page
     x:Class="LightWatch.App.Views.MatchesPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -43,7 +43,6 @@
                     </StackPanel>
                 </toolkit:WrapPanel>
 
-                <!-- Scope Toggle (This Session vs. Indefinite All-Time Local History) + Copy for Discord -->
                 <toolkit:WrapPanel Grid.Row="1" HorizontalSpacing="10" VerticalSpacing="8">
                     <Border CornerRadius="14" BorderBrush="#4028C8FF" BorderThickness="1" Background="#AA0A111D" Padding="3">
                         <StackPanel Orientation="Horizontal" Spacing="2">
@@ -64,7 +63,7 @@
             </Grid>
         </Border>
 
-        <!-- Flagged / New Server Tagging Queue with Live Autofill -->
+        <!-- Flagged / New Server Tagging Queue -->
         <Border x:Name="PendingDownvotesCard" Grid.Row="1" Style="{StaticResource LwCardBorderStyle}" Visibility="Collapsed">
             <StackPanel Spacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -112,17 +111,24 @@
                         <ColumnDefinition Width="105" />
                         <ColumnDefinition Width="135" />
                         <ColumnDefinition Width="100" />
-                        <ColumnDefinition Width="*" MinWidth="120" />
+                        <ColumnDefinition Width="*" MinWidth="130" />
                         <ColumnDefinition Width="70" />
                         <ColumnDefinition Width="115" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="DATE / TIME" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                     <TextBlock Grid.Column="1" Text="SERVER" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                     <TextBlock Grid.Column="2" Text="MODE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
-                    <TextBlock Grid.Column="3" Text="TEAMMATES" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
+                    <TextBlock Grid.Column="3" Text="SQUAD TEAMMATES" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                     <TextBlock Grid.Column="4" Text="LENGTH" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" />
                     <TextBlock Grid.Column="5" Text="STATUS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwCoolSteelBrush}" HorizontalAlignment="Right" />
                 </Grid>
+
+                <!-- Purposeful Empty State -->
+                <StackPanel x:Name="EmptyMatchesState" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Visibility="Collapsed" Padding="24">
+                    <FontIcon Glyph="&#xE7FC;" FontSize="34" Foreground="#64748B" HorizontalAlignment="Center" />
+                    <TextBlock Text="No Matches Recorded Yet" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" HorizontalAlignment="Center" />
+                    <TextBlock Text="Launch Overwatch while LightWatch is open — live matches, datacenters, and squad teammates are logged automatically." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextAlignment="Center" MaxWidth="420" TextWrapping="WrapWholeWords" />
+                </StackPanel>
 
                 <ListView x:Name="MatchHistoryListView" Grid.Row="1" SelectionMode="None">
                     <ListView.ItemContainerStyle>
@@ -139,7 +145,7 @@
                                         <ColumnDefinition Width="105" />
                                         <ColumnDefinition Width="135" />
                                         <ColumnDefinition Width="100" />
-                                        <ColumnDefinition Width="*" MinWidth="120" />
+                                        <ColumnDefinition Width="*" MinWidth="130" />
                                         <ColumnDefinition Width="70" />
                                         <ColumnDefinition Width="115" />
                                     </Grid.ColumnDefinitions>
@@ -149,7 +155,28 @@
                                         <TextBlock Text="{x:Bind Endpoint}" FontFamily="Cascadia Mono, Consolas" FontSize="10" Foreground="{StaticResource LwCoolSteelBrush}" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="2" Text="{x:Bind Mode}" Foreground="{StaticResource LwCeramicWhiteBrush}" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="3" Text="{x:Bind TeammatesText}" Foreground="{StaticResource LwCoolSteelBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                                    <!-- Solo Text OR Clickable Squad Teammates Pill Jumping to Discord Team-Up History -->
+                                    <Grid Grid.Column="3" VerticalAlignment="Center">
+                                        <TextBlock Text="Solo" Foreground="{StaticResource LwCoolSteelBrush}" Visibility="{x:Bind SoloTextVisibility}" VerticalAlignment="Center" />
+                                        <Button
+                                            Click="OnMatchTeammatesClick"
+                                            Tag="{x:Bind RoomId}"
+                                            Visibility="{x:Bind TeammatesButtonVisibility}"
+                                            Padding="9,4"
+                                            CornerRadius="6"
+                                            Background="#2428C8FF"
+                                            BorderBrush="#5528C8FF"
+                                            HorizontalAlignment="Left"
+                                            ToolTipService.ToolTip="Click to view this squad in Discord -> Team-Up History">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon Glyph="&#xE716;" FontSize="11" Foreground="{StaticResource LwHardLightCyanBrush}" />
+                                                <TextBlock Text="{x:Bind TeammatesText}" FontSize="12" Foreground="{StaticResource LwHardLightCyanGlowBrush}" TextTrimming="CharacterEllipsis" />
+                                                <FontIcon Glyph="&#xE8A7;" FontSize="10" Foreground="{StaticResource LwHardLightCyanBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
                                     <TextBlock Grid.Column="4" Text="{x:Bind DurationText}" Foreground="{StaticResource LwCoolSteelBrush}" VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="5" Text="{x:Bind FeedbackText}" FontWeight="SemiBold" Foreground="{StaticResource LwHardLightCyanBrush}" VerticalAlignment="Center" HorizontalAlignment="Right" />
                                 </Grid>

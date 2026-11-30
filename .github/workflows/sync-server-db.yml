@@ -1,0 +1,40 @@
+# File: Project-LightWatch-App/.github/workflows/sync-server-db.yml
+# Purpose: Daily automated pull of verified LWS ServerIntelHub reliability scores &
+#          spillover /24 candidates into a reviewable Pull Request (human-in-the-loop safety).
+name: Sync Overwatch Server DB (LWS Intel)
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # Daily at 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-intel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Pull verified LWS reliability & spillover /24 candidates
+        run: node scripts/sync-db-from-intel.mjs
+
+      - name: Open reviewable PR if data/servers.json changed
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "data: sync verified LWS server reliability & spillover /24 ranges"
+          title: "Automated Server DB Sync (LWS Community Intel)"
+          body: |
+            Automated daily update from **LWS ServerIntelHub**:
+            - Promotes only verified public IPv4 `/24` spillover subnets (`reports >= 3`, RFC1918/reserved rejected).
+            - Updates Bayesian-smoothed community reliability scores (`votes >= 3`).
+
+            **Maintainer check before merging:** Verify promoted `/24` ranges belong to expected GCP/AWS/Blizzard regions.
+          branch: bot/lws-server-db-sync
+          delete-branch: true

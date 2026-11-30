@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using LightWatch.App.Services;
 using LightWatch.App.Views;
 using LightWatch.Core.Models;
+using LightWatch.Core.Network;
 using LightWatch.Core.Squad;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -32,6 +33,8 @@ public sealed partial class MainWindow : Window
     private readonly SystemTrayService _trayService;
     private bool _isExiting;
     private bool _wasPanicBypassed;
+    private readonly UpdateCheckerService _updateChecker = new();
+    private string _latestReleaseUrl = "https://github.com/Captain-Cross/Project-LightWatch/releases";
 
     public event Action? ServersMapViewToggleRequested;
     public event Action? ReplayTutorialRequested;
@@ -86,6 +89,7 @@ public sealed partial class MainWindow : Window
         UpdateWfpBadge(App.Runtime.FilterState);
         PartyDock.RefreshFromRuntime();
         ContentFrame.Navigate(typeof(DashboardPage));
+        _ = CheckForGitHubUpdateAsync();
     }
 
     private void ApplyMinimumWindowBounds()
@@ -430,5 +434,31 @@ public sealed partial class MainWindow : Window
             DownvoteNavBadge.Value = count;
             DownvoteNavBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         });
+    }
+
+    private async Task CheckForGitHubUpdateAsync()
+    {
+        UpdateCheckResult res = await _updateChecker.CheckForUpdatesAsync().ConfigureAwait(false);
+        if (!res.UpdateAvailable) return;
+
+        _latestReleaseUrl = res.ReleaseUrl;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            UpdateAvailableText.Text = "Update v" + res.LatestVersion;
+            UpdateAvailableButton.Visibility = Visibility.Visible;
+        });
+    }
+
+    private void OnOpenUpdateReleaseClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = _latestReleaseUrl,
+                UseShellExecute = true
+            });
+        }
+        catch { }
     }
 }

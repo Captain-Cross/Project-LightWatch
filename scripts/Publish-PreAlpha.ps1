@@ -6,7 +6,7 @@
 
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path -Parent $PSScriptRoot
-$version = '2.4'
+$version = '0.2.5-beta-1'
 $pkgDir  = Join-Path $root "publish\LightWatch-Portable-v$version-win-x64"
 $appDir  = Join-Path $pkgDir 'app'
 $zipPath = Join-Path $root "publish\LightWatch-Portable-v$version-win-x64.zip"

@@ -4,16 +4,17 @@
 ;          checkboxes, lightwatch:// URI registration, and graceful tray upgrade handling.
 
 #define MyAppName "Project LightWatch"
-#define MyAppVersion "2.4.0"
+#define MyAppVersion "0.2.5-beta-1"
 #define MyAppPublisher "Captain-Cross (GPL-3.0)"
 #define MyAppURL "https://github.com/Captain-Cross/Project-LightWatch"
 #define MyAppExeName "LightWatch.exe"
-#define SourceDir "..\publish\LightWatch-Portable-v2.4-win-x64"
+#define SourceDir "..\publish\LightWatch-Portable-v0.2.5-beta-1-win-x64"
 
 [Setup]
 AppId={{9F2D8C4E-3A17-4B9E-8C21-7D5E4A10F301}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion=0.2.5.0
 AppVerName={#MyAppName} v{#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
@@ -24,7 +25,7 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
 OutputDir=..\publish
-OutputBaseFilename=LightWatch-Setup-v2.4-win-x64
+OutputBaseFilename=LightWatch-Setup-v0.2.5-beta-1-win-x64
 SetupIconFile=..\src\LightWatch.App\Assets\LightWatch.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ArchitecturesAllowed=x64compatible
@@ -33,6 +34,8 @@ PrivilegesRequired=lowest
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile=installer_art\wizard_sidebar.bmp
+WizardSmallImageFile=installer_art\wizard_small.bmp
 DisableProgramGroupPage=yes
 AppMutex=Local\ProjectLightWatch_SingleInstance_v1
 

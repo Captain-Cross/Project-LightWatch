@@ -1,6 +1,6 @@
 # File: Project-LightWatch-App/.github/workflows/ci-release.yml
-# Purpose: Runs C# xUnit tests + LWS Worker tests on every push/PR, and builds
-#          branded LightWatch-Setup.exe + LightWatch-Portable.zip + SHA256SUMS.txt
+# Purpose: Runs Worker tests + C# xUnit tests on push/PR, and builds branded
+#          LightWatch-Setup.exe + LightWatch-Portable.zip + SHA256SUMS.txt
 #          on version tags (v*) for GitHub Releases & SignPath Foundation signing.
 name: Build, Test & Package Release
 
@@ -26,7 +26,7 @@ jobs:
       - name: Typecheck & test LWS/LWDB Worker
         working-directory: server
         run: |
-          npm ci
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
           npm run typecheck
           node scripts/test-worker.mjs
 
@@ -40,11 +40,18 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
       - name: Run LightWatch.Core xUnit suite
         run: dotnet test tests/LightWatch.Core.Tests/LightWatch.Core.Tests.csproj -c Release
 
       - name: Generate branded Inno Setup artwork
-        shell: pwsh
+        shell: powershell
         run: ./scripts/Generate-InstallerArt.ps1
 
       - name: Build Portable ZIP & Singular Inno Setup Installer
@@ -54,10 +61,11 @@ jobs:
       - name: Generate SHA256SUMS.txt
         shell: pwsh
         run: |
-          Get-ChildItem -LiteralPath 'publish' -File | Where-Object { $_.Extension -in '.exe', '.zip' } |
+          Get-ChildItem -LiteralPath 'publish' -File |
+            Where-Object { $_.Extension -in '.exe', '.zip' } |
             ForEach-Object {
               $h = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-              ($h + '  ' + $_.Name)
+              "{0}  {1}" -f $h, $_.Name
             } | Set-Content -LiteralPath 'publish\SHA256SUMS.txt' -Encoding UTF8
           Get-Content 'publish\SHA256SUMS.txt'
 

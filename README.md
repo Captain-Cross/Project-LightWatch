@@ -1,3 +1,20 @@
+<p align="center">
+  <img src="docs/assets/banner-hero.png" alt="Project LightWatch" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/Captain-Cross/Project-LightWatch/releases"><img src="https://img.shields.io/github/v/release/Captain-Cross/Project-LightWatch?include_prereleases&style=for-the-badge&color=28C8FF&label=Latest%20Beta" alt="Latest Beta Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-D9B35F?style=for-the-badge" alt="GPL-3.0 License" /></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2011%20x64-0A111D?style=for-the-badge" alt="Windows 11 x64" />
+</p>
+
+> **Anti-Cheat Safety Proof:**
+> 1. **Native Windows Filtering Platform (WFP) only** — filters are scoped strictly to `Overwatch.exe` outbound UDP ports `>= 10000`.
+> 2. **Zero game tampering** — no memory reading, no DLL injection, no WinDivert/Npcap drivers, and no game file edits.
+> 3. **100% Open Source (GPL-3.0)** — auditable C# / WinUI 3 source with reproducible GitHub Actions builds and `SHA256SUMS.txt`.
+
+---
+
 # Project LightWatch
 
 **App-scoped Overwatch 2 datacenter controller, passive ETW match tracker, and live squad sync utility for Windows 11 (x64).**

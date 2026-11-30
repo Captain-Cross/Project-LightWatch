@@ -1,7 +1,7 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Views/DashboardPage.xaml.cs
-// Purpose: Phase 2.3 DashboardPage code-behind — 4 independent TeachingTip popups
-//          (zero WinUI close-animation race), full-width Explorer-style sorting, 1-click
-//          Copy Rules for Discord, diagonal emerald/crimson 3-state rows, SVG flags,
+// Purpose: Phase 2.3/2.4 DashboardPage code-behind — layout-safe 4-step TeachingTip tour
+//          (Step 4 anchored to MainWindow.PanicButtonAnchor), full-width Explorer-style sorting,
+//          1-click Copy Rules for Discord, diagonal emerald/crimson 3-state rows, SVG flags,
 //          3 Profiles, and Global Map toggle.
 
 using System.Collections.ObjectModel;
@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.UI;
@@ -130,17 +131,17 @@ public sealed partial class DashboardPage : Page
     private string _sortColumn = "Ping";
     private bool _sortAscending = true;
     private bool _isMapView;
+    private bool _forceTourOnLoad;
 
     public DashboardPage()
     {
         InitializeComponent();
         DatacentersListView.ItemsSource = _rows;
 
-        // Bind each independent TeachingTip to its exact anchor control
         OnboardingTip1.Target = SweepButton;
         OnboardingTip2.Target = ServerHeaderBar;
         OnboardingTip3.Target = Profile1Btn;
-        OnboardingTip4.Target = ResetAllBtn;
+        OnboardingTip4.Target = App.MainWindowInstance?.PanicButtonAnchor ?? ResetAllBtn;
 
         LoadRowsFromDatabase();
         GlobalMapControl.LoadDatacenters(App.Runtime.Database);
@@ -167,11 +168,21 @@ public sealed partial class DashboardPage : Page
         Unloaded += OnPageUnloaded;
     }
 
-    private void OnPageLoaded(object sender, RoutedEventArgs e)
+    protected override void OnNavigatedTo(NavigationEventArgs e)
     {
-        if (!App.Runtime.Settings.HasCompletedOnboarding)
+        base.OnNavigatedTo(e);
+        if (e.Parameter is string param && param.Equals("replay_tour", StringComparison.OrdinalIgnoreCase))
         {
-            StartOnboardingTour();
+            _forceTourOnLoad = true;
+        }
+    }
+
+    private async void OnPageLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_forceTourOnLoad || !App.Runtime.Settings.HasCompletedOnboarding)
+        {
+            _forceTourOnLoad = false;
+            await StartOnboardingTourAsync();
         }
     }
 
@@ -191,15 +202,25 @@ public sealed partial class DashboardPage : Page
     }
 
     // -------------------------------------------------------------------------
-    // 4-Step First-Run TeachingTip Onboarding Tour (Independent Popups)
+    // 4-Step First-Run TeachingTip Onboarding Tour (Post-Layout Safe)
     // -------------------------------------------------------------------------
-    private void OnReplayTutorialRequested() => DispatcherQueue?.TryEnqueue(StartOnboardingTour);
+    private void OnReplayTutorialRequested() => DispatcherQueue?.TryEnqueue(() => _ = StartOnboardingTourAsync());
 
-    private void StartOnboardingTour()
+    private async Task StartOnboardingTourAsync()
     {
         _isMapView = false;
         UpdateViewToggleVisuals();
         CloseAllOnboardingTips();
+
+        // Wait for WinUI 3 to measure and place all targets before opening Tip 1
+        await Task.Delay(220);
+        if (!IsLoaded) return;
+
+        if (App.MainWindowInstance != null)
+        {
+            OnboardingTip4.Target = App.MainWindowInstance.PanicButtonAnchor;
+        }
+
         OnboardingTip1.IsOpen = true;
     }
 

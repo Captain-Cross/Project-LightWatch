@@ -2,8 +2,8 @@
   "_file": "Project-LightWatch/data/servers.json",
   "_description": "Seed Overwatch datacenter database categorized by Datacenter Code -> Provider/ASN -> CIDR ranges, plus stable TCP probe anchors and crowdsourced reliability rankings.",
   "schema_version": "1.0.0",
-  "db_version": "2026.11.23-seed",
-  "generated_utc": "2026-11-23T00:00:00Z",
+  "db_version": "2026.11.29-alpha",
+  "generated_utc": "2026-11-29T00:00:00Z",
   "signature_algorithm": "Ed25519",
   "datacenters": [
     {
@@ -136,7 +136,7 @@
       "gcp_region": "australia-southeast1",
       "asn": "AS57976",
       "probe_endpoint": {
-        "host": "ec2.ap-southeast-1.amazonaws.com",
+        "host": "ec2.ap-southeast-2.amazonaws.com",
         "port": 443,
         "protocol": "TCP"
       },
@@ -263,7 +263,7 @@
       "gcp_region": "europe-west3",
       "asn": "AS15169",
       "probe_endpoint": {
-        "host": "ec2.eu-west-3.amazonaws.com",
+        "host": "ec2.eu-central-1.amazonaws.com",
         "port": 443,
         "protocol": "TCP"
       },

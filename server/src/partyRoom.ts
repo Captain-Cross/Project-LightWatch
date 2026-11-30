@@ -1,12 +1,14 @@
 // File: Project-LightWatch-App/server/src/partyRoom.ts
-// Purpose: Hibernating SQLite-backed Durable Object managing one live LightWatch party room.
-//          Zero permanent storage: member state lives only on active WebSocket attachments
-//          and disappears the instant all teammates disconnect.
+// Purpose: Hardened hibernating SQLite-backed Durable Object for one live LightWatch party room.
+//          Zero permanent storage: room auth hash, member roster, and rate-limit state live
+//          strictly on active WebSocket attachments and vanish when all teammates disconnect.
 
 import { DurableObject } from "cloudflare:workers";
 
 export interface MemberAttachment {
   memberId: string;
+  clientId: string;
+  roomTokenHash: string;
   displayName: string;
   role: "LEADER" | "MEMBER";
   accentColorHex: string;
@@ -14,6 +16,8 @@ export interface MemberAttachment {
   pings: Record<string, number>;
   blockedCodes: string[];
   joinedAtUtc: string;
+  rateWindowStartMs: number;
+  rateWindowCount: number;
 }
 
 interface IncomingPacket {
@@ -30,6 +34,9 @@ interface IncomingPacket {
 
 const MAX_PARTY_SIZE = 6;
 const MAX_MESSAGE_BYTES = 8192;
+const RATE_WINDOW_MS = 10_000;
+const RATE_MAX_MESSAGES = 15;
+const MIN_TOKEN_LENGTH = 16;
 
 export class PartyRoom extends DurableObject<unknown> {
   constructor(ctx: DurableObjectState, env: unknown) {
@@ -42,9 +49,26 @@ export class PartyRoom extends DurableObject<unknown> {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    const providedToken = (
+      request.headers.get("X-LightWatch-Token") ??
+      url.searchParams.get("token") ??
+      ""
+    ).trim();
 
-    // Optional REST trigger for synced Panic Reset fallback
+    if (providedToken.length < MIN_TOKEN_LENGTH) {
+      return new Response("Missing or invalid room token", { status: 401 });
+    }
+
+    const tokenHash = await sha256Hex(providedToken);
+    const activeSockets = this.ctx.getWebSockets();
+    const existingTokenHash = this.getActiveRoomTokenHash(activeSockets);
+
+    // Optional REST trigger for synced Panic Reset fallback (requires matching active room token)
     if (request.method === "POST" && url.pathname.endsWith("/panic")) {
+      if (!existingTokenHash || !constantTimeEqual(existingTokenHash, tokenHash)) {
+        return new Response("Unauthorized room panic request", { status: 401 });
+      }
+
       const body = (await request.json().catch(() => ({}))) as {
         triggeredBy?: string;
         roomId?: string;
@@ -62,8 +86,26 @@ export class PartyRoom extends DurableObject<unknown> {
       return new Response("Expected WebSocket upgrade", { status: 426 });
     }
 
-    const activeSockets = this.ctx.getWebSockets();
-    if (activeSockets.length >= MAX_PARTY_SIZE) {
+    // If room already has active members, verify the joiner holds the exact room token
+    if (existingTokenHash && !constantTimeEqual(existingTokenHash, tokenHash)) {
+      return new Response("Invalid room token", { status: 401 });
+    }
+
+    // Reconnect deduplication: replace any existing ghost socket with the same clientId
+    const clientId = sanitizeClientId(url.searchParams.get("cid")) || crypto.randomUUID().slice(0, 12);
+    let activeCount = 0;
+    for (const sock of activeSockets) {
+      const att = sock.deserializeAttachment() as MemberAttachment | null;
+      if (att && att.clientId === clientId) {
+        try {
+          sock.close(1000, "Replaced by reconnect");
+        } catch {}
+      } else {
+        activeCount++;
+      }
+    }
+
+    if (activeCount >= MAX_PARTY_SIZE) {
       return new Response("Party room is full (6/6 max)", { status: 403 });
     }
 
@@ -73,12 +115,16 @@ export class PartyRoom extends DurableObject<unknown> {
     const roleParam = url.searchParams.get("role")?.toUpperCase();
     const initialAttachment: MemberAttachment = {
       memberId: crypto.randomUUID().slice(0, 8),
-      displayName: sanitizeLabel(url.searchParams.get("name"), `Teammate ${activeSockets.length + 1}`),
-      role: roleParam === "LEADER" || activeSockets.length === 0 ? "LEADER" : "MEMBER",
+      clientId,
+      roomTokenHash: existingTokenHash ?? tokenHash,
+      displayName: sanitizeLabel(url.searchParams.get("name"), `Teammate ${activeCount + 1}`),
+      role: roleParam === "LEADER" || activeCount === 0 ? "LEADER" : "MEMBER",
       accentColorHex: sanitizeHex(url.searchParams.get("color")),
       pings: {},
       blockedCodes: [],
       joinedAtUtc: new Date().toISOString(),
+      rateWindowStartMs: Date.now(),
+      rateWindowCount: 0,
     };
 
     this.ctx.acceptWebSocket(server);
@@ -96,6 +142,34 @@ export class PartyRoom extends DurableObject<unknown> {
       return;
     }
 
+    const current = ws.deserializeAttachment() as MemberAttachment | null;
+    if (!current) {
+      ws.close(1008, "Missing session state");
+      return;
+    }
+
+    // Sliding-window rate limit per socket
+    const now = Date.now();
+    let windowStart = current.rateWindowStartMs || now;
+    let windowCount = current.rateWindowCount || 0;
+    if (now - windowStart > RATE_WINDOW_MS) {
+      windowStart = now;
+      windowCount = 1;
+    } else {
+      windowCount++;
+      if (windowCount > RATE_MAX_MESSAGES) {
+        ws.send(JSON.stringify({ type: "error", message: "Rate limit exceeded; slow down updates." }));
+        return;
+      }
+    }
+
+    const rateUpdated: MemberAttachment = {
+      ...current,
+      rateWindowStartMs: windowStart,
+      rateWindowCount: windowCount,
+    };
+    ws.serializeAttachment(rateUpdated);
+
     let packet: IncomingPacket;
     try {
       packet = JSON.parse(raw) as IncomingPacket;
@@ -103,26 +177,16 @@ export class PartyRoom extends DurableObject<unknown> {
       return;
     }
 
-    const current: MemberAttachment = (ws.deserializeAttachment() as MemberAttachment | null) ?? {
-      memberId: crypto.randomUUID().slice(0, 8),
-      displayName: "Teammate",
-      role: "MEMBER" as const,
-      accentColorHex: "#28C8FF",
-      pings: {},
-      blockedCodes: [],
-      joinedAtUtc: new Date().toISOString(),
-    };
-
     switch (packet.type) {
       case "hello": {
         const updated: MemberAttachment = {
-          ...current,
-          displayName: sanitizeLabel(packet.displayName, current.displayName),
-          role: packet.role === "LEADER" ? "LEADER" : current.role,
-          accentColorHex: sanitizeHex(packet.accentColorHex ?? current.accentColorHex),
-          avatarUrl: typeof packet.avatarUrl === "string" ? packet.avatarUrl.slice(0, 256) : current.avatarUrl,
-          pings: sanitizePings(packet.pings) ?? current.pings,
-          blockedCodes: sanitizeCodes(packet.blockedCodes) ?? current.blockedCodes,
+          ...rateUpdated,
+          displayName: sanitizeLabel(packet.displayName, rateUpdated.displayName),
+          role: packet.role === "LEADER" ? "LEADER" : rateUpdated.role,
+          accentColorHex: sanitizeHex(packet.accentColorHex ?? rateUpdated.accentColorHex),
+          avatarUrl: sanitizeAvatarUrl(packet.avatarUrl) ?? rateUpdated.avatarUrl,
+          pings: sanitizePings(packet.pings) ?? rateUpdated.pings,
+          blockedCodes: sanitizeCodes(packet.blockedCodes) ?? rateUpdated.blockedCodes,
         };
         ws.serializeAttachment(updated);
         this.broadcastRoster();
@@ -132,7 +196,7 @@ export class PartyRoom extends DurableObject<unknown> {
       case "pings": {
         const cleanPings = sanitizePings(packet.pings);
         if (cleanPings) {
-          ws.serializeAttachment({ ...current, pings: cleanPings });
+          ws.serializeAttachment({ ...rateUpdated, pings: cleanPings });
           this.broadcastRoster();
         }
         break;
@@ -140,11 +204,11 @@ export class PartyRoom extends DurableObject<unknown> {
 
       case "rules": {
         const cleanCodes = sanitizeCodes(packet.blockedCodes) ?? [];
-        ws.serializeAttachment({ ...current, blockedCodes: cleanCodes });
+        ws.serializeAttachment({ ...rateUpdated, blockedCodes: cleanCodes });
         this.broadcastJson(
           {
             type: "rules_sync",
-            from: current.displayName,
+            from: rateUpdated.displayName,
             blockedCodes: cleanCodes,
             dbVersion: typeof packet.dbVersion === "string" ? packet.dbVersion.slice(0, 32) : "",
             timestampUtc: new Date().toISOString(),
@@ -158,7 +222,7 @@ export class PartyRoom extends DurableObject<unknown> {
       case "panic": {
         this.broadcastJson({
           type: "panic",
-          triggeredBy: sanitizeLabel(packet.triggeredBy, current.displayName),
+          triggeredBy: sanitizeLabel(packet.triggeredBy, rateUpdated.displayName),
           timestampUtc: new Date().toISOString(),
         });
         break;
@@ -180,26 +244,44 @@ export class PartyRoom extends DurableObject<unknown> {
     this.broadcastRoster(ws);
   }
 
+  private getActiveRoomTokenHash(sockets: WebSocket[]): string | null {
+    for (const sock of sockets) {
+      const att = sock.deserializeAttachment() as MemberAttachment | null;
+      if (att && att.roomTokenHash) return att.roomTokenHash;
+    }
+    return null;
+  }
+
   private broadcastRoster(exclude?: WebSocket): void {
-    const members: MemberAttachment[] = [];
+    const publicMembers: Array<Omit<MemberAttachment, "roomTokenHash" | "rateWindowStartMs" | "rateWindowCount">> = [];
+    const ruleSets = new Set<string>();
+
     for (const sock of this.ctx.getWebSockets()) {
       if (sock === exclude) continue;
       const att = sock.deserializeAttachment() as MemberAttachment | null;
-      if (att) members.push(att);
-    }
+      if (!att) continue;
 
-    // Detect if any two connected teammates have mismatched blocklists
-    const ruleSets = new Set(
-      members
-        .filter((m) => m.blockedCodes.length > 0)
-        .map((m) => [...m.blockedCodes].sort().join(","))
-    );
+      // Include Passive members ("") so an Armed leader + Passive teammate triggers mismatch alert
+      ruleSets.add([...att.blockedCodes].sort().join(","));
+
+      publicMembers.push({
+        memberId: att.memberId,
+        clientId: att.clientId,
+        displayName: att.displayName,
+        role: att.role,
+        accentColorHex: att.accentColorHex,
+        avatarUrl: att.avatarUrl,
+        pings: att.pings,
+        blockedCodes: att.blockedCodes,
+        joinedAtUtc: att.joinedAtUtc,
+      });
+    }
 
     this.broadcastJson(
       {
         type: "roster",
-        members,
-        hasRuleMismatch: ruleSets.size > 1,
+        members: publicMembers,
+        hasRuleMismatch: publicMembers.length > 1 && ruleSets.size > 1,
         timestampUtc: new Date().toISOString(),
       },
       exclude
@@ -217,6 +299,29 @@ export class PartyRoom extends DurableObject<unknown> {
   }
 }
 
+async function sha256Hex(input: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  const ab = new TextEncoder().encode(a);
+  const bb = new TextEncoder().encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) {
+    diff |= ab[i] ^ bb[i];
+  }
+  return diff === 0;
+}
+
+function sanitizeClientId(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw.trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24);
+}
+
 function sanitizeLabel(raw: string | null | undefined, fallback: string): string {
   if (!raw || !raw.trim()) return fallback;
   return raw.trim().replace(/[^\w\s.\-()]/g, "").slice(0, 32) || fallback;
@@ -225,6 +330,13 @@ function sanitizeLabel(raw: string | null | undefined, fallback: string): string
 function sanitizeHex(raw: string | null | undefined): string {
   if (raw && /^#[0-9A-Fa-f]{6}$/.test(raw.trim())) return raw.trim().toUpperCase();
   return "#28C8FF";
+}
+
+function sanitizeAvatarUrl(raw: string | undefined): string | undefined {
+  if (!raw || typeof raw !== "string") return undefined;
+  const trimmed = raw.trim().slice(0, 256);
+  if (trimmed.startsWith("https://cdn.discordapp.com/")) return trimmed;
+  return undefined;
 }
 
 function sanitizePings(raw: Record<string, number> | undefined): Record<string, number> | null {
@@ -248,5 +360,3 @@ function sanitizeCodes(raw: string[] | undefined): string[] | null {
     .map((c) => c.toLowerCase())
     .slice(0, 25);
 }
-
-

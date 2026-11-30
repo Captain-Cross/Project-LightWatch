@@ -1,7 +1,6 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Privacy/TelemetrySealer.cs
-// Purpose: Native .NET 10 ephemeral E2EE telemetry sealer (ECDH P-256 + SHA-256 KDF +
-//          AES-256-CBC + Encrypt-then-MAC HMAC-SHA256) with zero third-party dependencies,
-//          plus Inspect-Before-Sending local file export and pre-filled GitHub Issue URL builder.
+// Purpose: Optional ECDH P-256 telemetry sealing + transparent Inspect-Before-Sending local
+//          export and pre-filled GitHub Issue URL builder targeting Captain-Cross/Project-LightWatch.
 
 using System.Security.Cryptography;
 using System.Text;
@@ -32,15 +31,13 @@ public sealed record TelemetryExportResult(
 
 public static partial class TelemetrySealer
 {
+    public const string DefaultGitHubRepoUrl = "https://github.com/Captain-Cross/Project-LightWatch";
+
     private static readonly JsonSerializerOptions PrettyJson = new() { WriteIndented = true };
 
     [GeneratedRegex(@"^https://raw\.githubusercontent\.com/([^/]+/[^/]+)/", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex RawGitHubRepoRegex();
 
-    /// <summary>
-    /// Seals a sanitized JSON string using a fresh ephemeral ECDH P-256 keypair against the
-    /// maintainer's SubjectPublicKeyInfo (SPKI) public key. Every sealed upload is unlinkable.
-    /// </summary>
     public static SealedTelemetryEnvelope SealPayload(string sanitizedJson, string recipientPublicKeySpkiBase64)
     {
         byte[] recipientSpki = Convert.FromBase64String(recipientPublicKeySpkiBase64.Trim());
@@ -79,10 +76,6 @@ public static partial class TelemetrySealer
         };
     }
 
-    /// <summary>
-    /// Maintainer-side decryption helper (also used in xUnit round-trip tests).
-    /// Verifies HMAC-SHA256 in constant time BEFORE decrypting (Encrypt-then-MAC).
-    /// </summary>
     public static string UnsealPayload(SealedTelemetryEnvelope envelope, byte[] recipientPrivateKeyPkcs8)
     {
         byte[] ephemeralSpki = Convert.FromBase64String(envelope.EphemeralPubSpki);
@@ -117,10 +110,6 @@ public static partial class TelemetrySealer
         return Encoding.UTF8.GetString(plainBytes);
     }
 
-    /// <summary>
-    /// Full privacy-gated export pipeline: builds allowlist bundle -> runs PII audit ->
-    /// seals with E2EE if production key is set -> writes local file -> returns pre-filled GitHub Issue URL.
-    /// </summary>
     public static TelemetryExportResult ExportAuditedReport(
         string exportDirectory,
         AppSettings settings,
@@ -142,7 +131,6 @@ public static partial class TelemetrySealer
 
         string sanitizedJson = JsonSerializer.Serialize(bundle, PrettyJson);
 
-        // Hardcoded privacy audit gate — ABORT immediately on any violation
         PrivacyAuditResult audit = PrivacySanitizer.AuditSerializedJson(sanitizedJson, userPublicIpToStrip);
         if (!audit.Passed)
         {
@@ -164,9 +152,9 @@ public static partial class TelemetrySealer
         string savedPath = Path.Combine(exportDirectory, $"lw_telemetry_{stamp}.json");
         File.WriteAllText(savedPath, finalPayload, Encoding.UTF8);
 
-        string repoBaseUrl = "https://github.com/YOUR-ORG/Project-LightWatch-DB";
+        string repoBaseUrl = DefaultGitHubRepoUrl;
         Match repoMatch = RawGitHubRepoRegex().Match(settings.RemoteDbUrl ?? string.Empty);
-        if (repoMatch.Success)
+        if (repoMatch.Success && !repoMatch.Groups[1].Value.Contains("YOUR-ORG", StringComparison.OrdinalIgnoreCase))
         {
             repoBaseUrl = $"https://github.com/{repoMatch.Groups[1].Value}";
         }

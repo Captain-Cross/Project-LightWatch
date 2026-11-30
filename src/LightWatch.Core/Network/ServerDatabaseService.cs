@@ -1,8 +1,10 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Network/ServerDatabaseService.cs
-// Purpose: Loads and saves servers.json & app_settings.json, enforces locked GitHub DB URLs,
-//          provides 3-hour / launch / close match-safe syncing, verifies ECDSA P-256 signatures,
-//          and resolves 3-state (Default / Preferred / Blocked) Smart Force WFP blocklists.
+// Purpose: Loads and saves servers.json & app_settings.json (crash-safe atomic writes),
+//          syncs servers.json from Captain-Cross/Project-LightWatch on GitHub with
+//          downgrade protection, verifies optional ECDSA P-256 signatures, and resolves
+//          3-state Smart Force rules.
 
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -19,10 +21,11 @@ public sealed record DatabaseSyncResult(
 
 public sealed class ServerDatabaseService
 {
-    // Locked official Project LightWatch database endpoints (hidden from Settings UI)
-    public const string LockedRemoteDbUrl = "https://raw.githubusercontent.com/YOUR-ORG/Project-LightWatch-DB/main/servers.json";
-    public const string LockedRemoteDbSigUrl = "https://raw.githubusercontent.com/YOUR-ORG/Project-LightWatch-DB/main/servers.json.sig";
+    public const string LockedRemoteDbUrl = "https://raw.githubusercontent.com/Captain-Cross/Project-LightWatch/main/data/servers.json";
+    public const string LockedRemoteDbSigUrl = "https://raw.githubusercontent.com/Captain-Cross/Project-LightWatch/main/data/servers.json.sig";
     public const int AutoSyncIntervalHours = 3;
+
+    private static readonly object SettingsFileLock = new();
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -63,10 +66,20 @@ public sealed class ServerDatabaseService
                 AppSettings? loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOpts);
                 if (loaded != null)
                 {
+                    bool migrated = false;
                     if (loaded.Profiles == null || loaded.Profiles.Count < 3)
                     {
                         loaded.Profiles = AppSettings.CreateDefaultProfiles();
+                        migrated = true;
                     }
+                    if (string.IsNullOrWhiteSpace(loaded.RemoteDbUrl) ||
+                        loaded.RemoteDbUrl.Contains("YOUR-ORG", StringComparison.OrdinalIgnoreCase))
+                    {
+                        loaded.RemoteDbUrl = LockedRemoteDbUrl;
+                        loaded.RemoteDbSigUrl = LockedRemoteDbSigUrl;
+                        migrated = true;
+                    }
+                    if (migrated) SaveSettings(settingsPath, loaded);
                     return loaded;
                 }
             }
@@ -78,21 +91,23 @@ public sealed class ServerDatabaseService
         return defaults;
     }
 
+    /// <summary>
+    /// Thread-safe, crash-safe atomic settings persistence (writes .tmp then atomically replaces).
+    /// </summary>
     public void SaveSettings(string settingsPath, AppSettings settings)
     {
-        string? dir = Path.GetDirectoryName(settingsPath);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        lock (SettingsFileLock)
+        {
+            string? dir = Path.GetDirectoryName(settingsPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-        string json = JsonSerializer.Serialize(settings, JsonOpts);
-        File.WriteAllText(settingsPath, json, Encoding.UTF8);
+            string tmpPath = settingsPath + ".tmp";
+            string json = JsonSerializer.Serialize(settings, JsonOpts);
+            File.WriteAllText(tmpPath, json, Encoding.UTF8);
+            File.Move(tmpPath, settingsPath, overwrite: true);
+        }
     }
 
-    /// <summary>
-    /// Resolves the exact list of datacenter codes to block in WFP from 3-state selections:
-    /// - If >= 1 server is Preferred (Green): Smart Force -> block all non-Preferred servers.
-    /// - Else if >= 1 server is Blocked (Red): block only the explicitly Blocked servers.
-    /// - Else (all Default): return empty list (0 WFP filters).
-    /// </summary>
     public static List<string> ComputeEffectiveBlockedCodes(
         ServerDatabase db,
         IReadOnlyDictionary<string, ServerSelectionState> serverStates)
@@ -127,10 +142,6 @@ public sealed class ServerDatabaseService
         return new List<string>();
     }
 
-    /// <summary>
-    /// Syncs servers.json strictly from the locked official URL. Automatically skips if a
-    /// live Overwatch match is currently active unless forceDuringMatch is true.
-    /// </summary>
     public Task<DatabaseSyncResult> SyncFromGitHubAsync(
         AppSettings settings,
         string localDbPath,
@@ -154,16 +165,6 @@ public sealed class ServerDatabaseService
                 "DEFERRED_IN_MATCH");
         }
 
-        if (LockedRemoteDbUrl.Contains("YOUR-ORG", StringComparison.OrdinalIgnoreCase))
-        {
-            return new DatabaseSyncResult(
-                false,
-                "Official GitHub database hub is not published yet. Using bundled local server database.",
-                null,
-                0,
-                "LOCAL_SEED");
-        }
-
         try
         {
             byte[] rawBytes = await SharedHttp.GetByteArrayAsync(LockedRemoteDbUrl, ct).ConfigureAwait(false);
@@ -177,7 +178,41 @@ public sealed class ServerDatabaseService
 
             ValidateDatabaseSafety(parsed);
 
-            string sigStatus = "UNSIGNED_SEED_MODE";
+            // Protect against downgrading a newer local database with an older remote file
+            if (File.Exists(localDbPath))
+            {
+                try
+                {
+                    ServerDatabase local = LoadLocalDatabase(localDbPath);
+                    bool hasLocalTime = DateTime.TryParse(local.GeneratedUtc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out DateTime localUtc);
+                    bool hasRemoteTime = DateTime.TryParse(parsed.GeneratedUtc, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out DateTime remoteUtc);
+
+                    if (hasLocalTime && hasRemoteTime && remoteUtc < localUtc)
+                    {
+                        settings.LastDbSyncUtc = DateTime.UtcNow;
+                        return new DatabaseSyncResult(
+                            false,
+                            $"Kept newer local database ({local.DbVersion}; remote is {parsed.DbVersion}).",
+                            local.DbVersion,
+                            local.Datacenters.Count,
+                            "LOCAL_NEWER");
+                    }
+
+                    if (!forceSync && string.Equals(local.DbVersion, parsed.DbVersion, StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings.LastDbSyncUtc = DateTime.UtcNow;
+                        return new DatabaseSyncResult(
+                            false,
+                            $"Server database is already up to date ({parsed.DbVersion}).",
+                            parsed.DbVersion,
+                            parsed.Datacenters.Count,
+                            "UP_TO_DATE");
+                    }
+                }
+                catch { }
+            }
+
+            string sigStatus = "UNSIGNED_ALPHA_MODE";
             if (!string.IsNullOrWhiteSpace(settings.Ed25519PublicKeyB64) &&
                 !settings.Ed25519PublicKeyB64.StartsWith("REPLACE_WITH_", StringComparison.OrdinalIgnoreCase))
             {
@@ -198,10 +233,18 @@ public sealed class ServerDatabaseService
                 File.Copy(localDbPath, localDbPath + ".bak", overwrite: true);
             }
 
-            await File.WriteAllBytesAsync(localDbPath, rawBytes, ct).ConfigureAwait(false);
+            string tmpDb = localDbPath + ".tmp";
+            await File.WriteAllBytesAsync(tmpDb, rawBytes, ct).ConfigureAwait(false);
+            File.Move(tmpDb, localDbPath, overwrite: true);
+
             settings.LastDbSyncUtc = DateTime.UtcNow;
 
-            return new DatabaseSyncResult(true, "Server database updated.", parsed.DbVersion, parsed.Datacenters.Count, sigStatus);
+            return new DatabaseSyncResult(
+                true,
+                $"Synced server database {parsed.DbVersion} ({parsed.Datacenters.Count} datacenters) from GitHub.",
+                parsed.DbVersion,
+                parsed.Datacenters.Count,
+                sigStatus);
         }
         catch (Exception ex)
         {

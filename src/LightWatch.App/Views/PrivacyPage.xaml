@@ -1,71 +1,111 @@
 <!-- File: Project-LightWatch-App/src/LightWatch.App/Views/PrivacyPage.xaml -->
-<!-- Purpose: Hardcoded privacy transparency & Inspect-Before-Sending telemetry drawer. -->
-<!--          Lets users inspect every single byte of the sanitized, hop-stripped JSON -->
-<!--          and verify the automated PII leak audit before exporting or opening GitHub. -->
+<!-- Purpose: Radical Transparency & Hardcoded Zero-PII Privacy Gate — displays exact -->
+<!--          server/network disclosures alongside the Inspect-Before-Sending JSON drawer. -->
 <Page
     x:Class="LightWatch.App.Views.PrivacyPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
-    <Grid RowSpacing="14">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+    <ScrollViewer>
+        <StackPanel Spacing="12" Padding="0,0,6,20">
 
-        <!-- Hardcoded Privacy Guarantees Banner -->
-        <Border Grid.Row="0" Style="{StaticResource LwCardBorderStyle}">
-            <StackPanel Spacing="6">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon Glyph="&#xE72E;" FontSize="18" Foreground="{StaticResource LwArmedGreenBrush}" />
-                    <TextBlock Text="Hardcoded Zero-PII Privacy Gate" FontSize="20" FontWeight="SemiBold" />
+            <!-- 1. Hardcoded Privacy Guarantees Banner -->
+            <Border Style="{StaticResource LwCardBorderStyle}">
+                <StackPanel Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE72E;" FontSize="18" Foreground="{StaticResource LwArmedGreenBrush}" />
+                        <TextBlock Text="Radical Transparency &amp; Zero-PII Gate" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                    </StackPanel>
+                    <TextBlock Text="LightWatch never reads game memory, never injects into Overwatch.exe, and never uploads your match or party history. Any diagnostic report you explicitly export strips traceroute hops 1–4, removes all LAN/CGNAT/user IPs, converts transit hops to ASNs, and aborts if any PII is detected." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
                 </StackPanel>
-                <TextBlock Text="LightWatch physically strips traceroute hops 1–4 (LAN + ISP access routers), blocks all RFC1918/CGNAT/public user IPs, exports transit paths strictly as ASN numbers, rounds timestamps to the UTC hour, and runs an independent PII leak audit that hard-aborts export if your username, machine name, or local IP ever appears." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-            </StackPanel>
-        </Border>
+            </Border>
 
-        <!-- Action Bar -->
-        <Border Grid.Row="1" Style="{StaticResource LwCardBorderStyle}" Padding="14,10">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+            <!-- 2. Plain-English Network & Server Disclosure Card -->
+            <Border Style="{StaticResource LwCardBorderStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="What Connects to a Server (and What Never Leaves Your PC)" Style="{StaticResource LwSectionHeaderStyle}" Margin="0" />
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Button x:Name="PreviewButton" Content="Build &amp; Inspect Sanitized JSON" Click="OnPreviewClick" Style="{StaticResource AccentButtonStyle}" CornerRadius="6" />
-                    <Button x:Name="ExportButton" Content="Save Audited Export" Click="OnExportClick" CornerRadius="6" />
-                    <Button x:Name="OpenIssueButton" Content="Open Pre-Filled GitHub Issue" Click="OnOpenGitHubIssueClick" IsEnabled="False" CornerRadius="6" />
+                    <Grid ColumnSpacing="12" RowSpacing="7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="175" />
+                            <ColumnDefinition Width="155" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="FEATURE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwVishkarGoldBrush}" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="SERVER CONNECTION" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwVishkarGoldBrush}" />
+                        <TextBlock Grid.Row="0" Grid.Column="2" Text="WHAT IS SENT / NEVER SENT" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwVishkarGoldBrush}" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="WFP Blocking &amp; Ping Tests" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="None (Direct TCP Only)" FontSize="12" Foreground="#86EFAC" />
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="Standard TCP pings to cloud anchors only. Zero user data, zero packet inspection." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Cloud IP &amp; DB Sync" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="Read-Only HTTPS" FontSize="12" Foreground="{StaticResource LwHardLightCyanBrush}" />
+                        <TextBlock Grid.Row="2" Grid.Column="2" Text="Downloads public IP ranges from Google (gstatic.com), AWS (amazonaws.com), and GitHub (servers.json). Zero user identifiers sent." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Party Sync (LWS)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="Only While in a Party" FontSize="12" Foreground="{StaticResource LwHardLightCyanBrush}" />
+                        <TextBlock Grid.Row="3" Grid.Column="2" Text="Ephemeral Cloudflare Worker relays room ID, display name/color, blocked server codes, datacenter pings, and Panic Reset. Wiped immediately when the room empties. Never receives BattleTag or match history." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Discord Bot (LWDB)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="Only on /lw Commands" FontSize="12" Foreground="{StaticResource LwHardLightCyanBrush}" />
+                        <TextBlock Grid.Row="4" Grid.Column="2" Text="Replies are private (Ephemeral, never web-indexed) by default. Message Content Intent is OFF — LWDB never reads channel chat." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Match &amp; Party History" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource LwCeramicWhiteBrush}" />
+                        <TextBlock Grid.Row="5" Grid.Column="1" Text="Never (100% Local)" FontSize="12" Foreground="#86EFAC" />
+                        <TextBlock Grid.Row="5" Grid.Column="2" Text="Stored indefinitely in data\local_history.json on your PC only. Never uploaded anywhere." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+                    </Grid>
                 </StackPanel>
+            </Border>
 
-                <Border x:Name="AuditBadge" Grid.Column="1" Style="{StaticResource LwPillBadgeStyle}" Background="#2694A3B8">
-                    <TextBlock x:Name="AuditBadgeText" Text="NOT AUDITED YET" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwMutedGrayBrush}" />
-                </Border>
-            </Grid>
-        </Border>
+            <!-- 3. Action Bar -->
+            <Border Style="{StaticResource LwCardBorderStyle}" Padding="14,10">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-        <!-- Inspect-Before-Sending Raw JSON Viewer -->
-        <Border Grid.Row="2" Style="{StaticResource LwCardBorderStyle}">
-            <Grid RowSpacing="8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
+                    <toolkit:WrapPanel Grid.Column="0" HorizontalSpacing="10" VerticalSpacing="8" VerticalAlignment="Center">
+                        <Button x:Name="PreviewButton" Content="Build &amp; Inspect Sanitized JSON" Click="OnPreviewClick" Style="{StaticResource LwHardLightPrimaryButtonStyle}" Padding="14,7" />
+                        <Button x:Name="ExportButton" Content="Save Audited Export" Click="OnExportClick" CornerRadius="6" />
+                        <Button x:Name="OpenIssueButton" Content="Open Pre-Filled GitHub Issue" Click="OnOpenGitHubIssueClick" IsEnabled="False" CornerRadius="6" />
+                    </toolkit:WrapPanel>
 
-                <TextBlock x:Name="ExportStatusText" Grid.Row="0" Text="Click 'Build &amp; Inspect Sanitized JSON' to preview the exact payload that would be shared." FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <Border x:Name="AuditBadge" Grid.Column="1" Style="{StaticResource LwPillBadgeStyle}" Background="#2694A3B8">
+                        <TextBlock x:Name="AuditBadgeText" Text="NOT AUDITED YET" FontSize="11" FontWeight="Bold" Foreground="{StaticResource LwMutedGrayBrush}" />
+                    </Border>
+                </Grid>
+            </Border>
 
-                <TextBox
-                    x:Name="InspectJsonBox"
-                    Grid.Row="1"
-                    IsReadOnly="True"
-                    AcceptsReturn="True"
-                    TextWrapping="Wrap"
-                    ScrollViewer.VerticalScrollBarVisibility="Auto"
-                    FontFamily="Cascadia Mono, Consolas"
-                    FontSize="12"
-                    PlaceholderText="Sanitized zero-PII JSON preview will appear here..." />
-            </Grid>
-        </Border>
-    </Grid>
+            <!-- 4. Inspect-Before-Sending Raw JSON Viewer -->
+            <Border Style="{StaticResource LwCardBorderStyle}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="ExportStatusText" Text="Click 'Build &amp; Inspect Sanitized JSON' to inspect every byte before saving or sharing." FontSize="12" Foreground="{StaticResource LwCoolSteelBrush}" TextWrapping="WrapWholeWords" />
+
+                    <TextBox
+                        x:Name="InspectJsonBox"
+                        MinHeight="230"
+                        MaxHeight="340"
+                        IsReadOnly="True"
+                        AcceptsReturn="True"
+                        TextWrapping="Wrap"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        FontFamily="Cascadia Mono, Consolas"
+                        FontSize="12"
+                        PlaceholderText="Sanitized zero-PII JSON preview will appear here..." />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
 </Page>

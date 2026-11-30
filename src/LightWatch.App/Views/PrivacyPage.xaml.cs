@@ -1,7 +1,7 @@
 // File: Project-LightWatch-App/src/LightWatch.App/Views/PrivacyPage.xaml.cs
 // Purpose: PrivacyPage code-behind — runs PrivacySanitizer + PII leak audit off the UI
-//          thread for Inspect-Before-Sending preview, saves E2EE-sealed or plain audited
-//          reports to exports/, and opens pre-filled GitHub Issue URLs on explicit user click.
+//          thread for Inspect-Before-Sending preview, saves transparent audited reports to
+//          exports/, and opens pre-filled Captain-Cross/Project-LightWatch GitHub Issues.
 
 using System.Diagnostics;
 using System.Text.Json;
@@ -89,11 +89,10 @@ public sealed partial class PrivacyPage : Page
 
             InspectJsonBox.Text = res.PlainSanitizedJson ?? string.Empty;
             _lastGitHubIssueUrl = res.GitHubIssueUrl;
-            OpenIssueButton.IsEnabled = !string.IsNullOrWhiteSpace(_lastGitHubIssueUrl) &&
-                                        !_lastGitHubIssueUrl.Contains("YOUR-ORG", StringComparison.OrdinalIgnoreCase);
+            OpenIssueButton.IsEnabled = !string.IsNullOrWhiteSpace(_lastGitHubIssueUrl);
 
-            string sealNote = res.IsEncrypted ? "E2EE Sealed (P-256)" : "Plaintext Audited (Phase 1/2 Dev Key)";
-            ExportStatusText.Text = $"Saved locally to: {res.SavedPath}  |  Mode: {sealNote}";
+            string modeNote = res.IsEncrypted ? "E2EE Sealed (P-256)" : "Transparent Audited JSON (Zero-PII)";
+            ExportStatusText.Text = $"Saved locally to: {res.SavedPath}  |  Mode: {modeNote}";
         }
         finally
         {

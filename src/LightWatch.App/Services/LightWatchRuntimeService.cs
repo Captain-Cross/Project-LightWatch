@@ -95,7 +95,6 @@ public sealed class LightWatchRuntimeService : IDisposable
     public LocalHistoryService History { get; }
     public AudioCueService Audio { get; } = new();
     public SquadConfigCodec SquadCodec { get; } = new();
-    public ISquadRelayClient SquadRelay { get; } = new OfflineSquadRelayClient();
     public WebSocketPartyRelayClient LiveRelay { get; } = new();
 
     public string FilterState { get; private set; } = "MONITOR_ONLY";
@@ -263,7 +262,8 @@ public sealed class LightWatchRuntimeService : IDisposable
             accentColorHex: id.AccentColorHex,
             avatarUrl: id.AvatarUrl,
             initialPings: GetLocalPingSnapshot(),
-            initialBlockedCodes: effectiveBlocks);
+            initialBlockedCodes: effectiveBlocks,
+            roomToken: SquadCodec.RoomToken);
     }
 
     public Task DisconnectLivePartyAsync() => LiveRelay.DisconnectRoomAsync();
@@ -918,7 +918,7 @@ public sealed class LightWatchRuntimeService : IDisposable
 
         if (SquadCodec.IsActive && !string.IsNullOrWhiteSpace(SquadCodec.RoomId))
         {
-            _ = LiveRelay.SendPanicAsync(SquadCodec.RoomId, GetLocalIdentity().DisplayName, _shutdownCts.Token);
+            _ = LiveRelay.SendPanicAsync(SquadCodec.RoomId, GetLocalIdentity().DisplayName, _shutdownCts.Token, SquadCodec.RoomToken);
         }
 
         return res;
@@ -1628,3 +1628,4 @@ public sealed class LightWatchRuntimeService : IDisposable
         _shutdownCts.Dispose();
     }
 }
+

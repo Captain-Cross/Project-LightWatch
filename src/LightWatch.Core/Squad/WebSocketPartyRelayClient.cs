@@ -1,14 +1,24 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Squad/WebSocketPartyRelayClient.cs
-// Purpose: Live Cloudflare Workers WebSocket client for Project LightWatch Party Sync,
-//          Synced Panic Reset, and Zero-OAuth /lw bind code redemption.
+// Purpose: Hardened Cloudflare Workers WebSocket client for Project LightWatch Party Sync
+//          (LWS): sends X-LightWatch-Token auth headers, stable clientId for reconnect
+//          deduplication, 0-cost edge "ping" keepalives, and /api/bind/redeem verification.
 
 using System.Net.Http.Json;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace LightWatch.Core.Squad;
+
+public enum RelayConnectionState
+{
+    Disconnected = 0,
+    Connecting = 1,
+    Connected = 2,
+    Reconnecting = 3
+}
 
 public sealed record LiveDiscordBindResult(
     bool Bound,
@@ -25,24 +35,29 @@ public sealed class WebSocketPartyRelayClient : IDisposable
 
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly object _stateLock = new();
+    private readonly string _clientId = Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
 
     private CancellationTokenSource? _roomCts;
     private ClientWebSocket? _socket;
     private Task? _connectionLoopTask;
 
     private string? _activeRoomId;
+    private string _activeRoomToken = string.Empty;
     private string _localName = "Agent";
     private string _localRole = "MEMBER";
     private string _localColorHex = "#28C8FF";
     private string? _localAvatarUrl;
     private Dictionary<string, double> _localPings = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _localBlockedCodes = new();
+    private RelayConnectionState _connectionState = RelayConnectionState.Disconnected;
     private bool _disposed;
 
     public string BaseUrl { get; }
     public bool IsConnected => _socket?.State == WebSocketState.Open;
+    public RelayConnectionState ConnectionState => _connectionState;
     public string? ActiveRoomId => _activeRoomId;
 
+    public event Action<RelayConnectionState>? ConnectionStateChanged;
     public event Action<IReadOnlyList<SquadMember>, bool>? RosterReceived;
     public event Action<string, IReadOnlyList<string>, string>? RulesSyncReceived;
     public event Action<string>? RemotePanicReceived;
@@ -60,13 +75,20 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         string accentColorHex,
         string? avatarUrl,
         IReadOnlyDictionary<string, double>? initialPings,
-        IReadOnlyCollection<string>? initialBlockedCodes)
+        IReadOnlyCollection<string>? initialBlockedCodes,
+        string? roomToken = null)
     {
         await DisconnectRoomAsync().ConfigureAwait(false);
 
+        string cleanRoomId = roomId.Trim().ToUpperInvariant();
+        string effectiveToken = !string.IsNullOrWhiteSpace(roomToken)
+            ? roomToken.Trim()
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"LW-FALLBACK:{cleanRoomId}")))[..32];
+
         lock (_stateLock)
         {
-            _activeRoomId = roomId.Trim().ToUpperInvariant();
+            _activeRoomId = cleanRoomId;
+            _activeRoomToken = effectiveToken;
             _localName = string.IsNullOrWhiteSpace(displayName) ? "Agent" : displayName.Trim();
             _localRole = isLeader ? "LEADER" : "MEMBER";
             _localColorHex = string.IsNullOrWhiteSpace(accentColorHex) ? "#28C8FF" : accentColorHex.Trim();
@@ -80,6 +102,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             _roomCts = new CancellationTokenSource();
         }
 
+        SetConnectionState(RelayConnectionState.Connecting);
         CancellationToken ct = _roomCts!.Token;
         _connectionLoopTask = Task.Run(() => RunRoomLoopAsync(ct), ct);
     }
@@ -99,6 +122,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             _socket = null;
             _connectionLoopTask = null;
             _activeRoomId = null;
+            _activeRoomToken = string.Empty;
         }
 
         if (oldCts != null)
@@ -112,7 +136,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             {
                 if (oldSocket.State == WebSocketState.Open)
                 {
-                    using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                    using var closeCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(350));
                     await oldSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Left party", closeCts.Token).ConfigureAwait(false);
                 }
             }
@@ -122,10 +146,11 @@ public sealed class WebSocketPartyRelayClient : IDisposable
 
         if (oldTask != null)
         {
-            try { await oldTask.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); } catch { }
+            try { await oldTask.WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false); } catch { }
         }
 
         oldCts?.Dispose();
+        SetConnectionState(RelayConnectionState.Disconnected);
     }
 
     public Task SendPingsAsync(IReadOnlyDictionary<string, double> pings, CancellationToken ct = default)
@@ -158,7 +183,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         return SendJsonAsync(new { type = "rules", blockedCodes = normalized, dbVersion }, ct);
     }
 
-    public async Task SendPanicAsync(string roomId, string triggeredBy, CancellationToken ct = default)
+    public async Task SendPanicAsync(string roomId, string triggeredBy, CancellationToken ct = default, string? roomToken = null)
     {
         if (IsConnected)
         {
@@ -166,11 +191,23 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             return;
         }
 
-        // REST fallback if the WebSocket happens to be reconnecting during an emergency
+        string effectiveToken;
+        lock (_stateLock)
+        {
+            effectiveToken = !string.IsNullOrWhiteSpace(roomToken) ? roomToken.Trim() : _activeRoomToken;
+        }
+
+        if (string.IsNullOrWhiteSpace(effectiveToken)) return;
+
         try
         {
             string url = $"{BaseUrl}/api/room/{Uri.EscapeDataString(roomId.ToUpperInvariant())}/panic";
-            using var res = await Http.PostAsJsonAsync(url, new { roomId, triggeredBy }, ct).ConfigureAwait(false);
+            using var req = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = JsonContent.Create(new { roomId, triggeredBy })
+            };
+            req.Headers.Add("X-LightWatch-Token", effectiveToken);
+            using var res = await Http.SendAsync(req, ct).ConfigureAwait(false);
         }
         catch { }
     }
@@ -206,7 +243,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         while (!ct.IsCancellationRequested)
         {
             string? roomId;
-            string name, role, color;
+            string token, name, role, color;
             string? avatar;
             Dictionary<string, double> pings;
             List<string> blocked;
@@ -214,6 +251,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             lock (_stateLock)
             {
                 roomId = _activeRoomId;
+                token = _activeRoomToken;
                 name = _localName;
                 role = _localRole;
                 color = _localColorHex;
@@ -222,11 +260,11 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 blocked = new List<string>(_localBlockedCodes);
             }
 
-            if (string.IsNullOrWhiteSpace(roomId)) break;
+            if (string.IsNullOrWhiteSpace(roomId) || string.IsNullOrWhiteSpace(token)) break;
 
             using var ws = new ClientWebSocket();
-            // Disable protocol ping frames so our explicit "ping" text frame uses Cloudflare's 0-cost edge auto-response
             ws.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
+            ws.Options.SetRequestHeader("X-LightWatch-Token", token);
 
             try
             {
@@ -235,13 +273,14 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                     : "ws://" + BaseUrl["http://".Length..];
 
                 string wsUrl = $"{wsBase}/room/{Uri.EscapeDataString(roomId)}" +
-                               $"?name={Uri.EscapeDataString(name)}&role={Uri.EscapeDataString(role)}&color={Uri.EscapeDataString(color)}";
+                               $"?cid={Uri.EscapeDataString(_clientId)}&name={Uri.EscapeDataString(name)}&role={Uri.EscapeDataString(role)}&color={Uri.EscapeDataString(color)}";
 
                 await ws.ConnectAsync(new Uri(wsUrl), ct).ConfigureAwait(false);
                 lock (_stateLock) { _socket = ws; }
                 backoffMs = 1500;
+                SetConnectionState(RelayConnectionState.Connected);
 
-                LogMessage?.Invoke($"Connected to live Cloudflare PartyRoom {roomId}.");
+                LogMessage?.Invoke($"Connected to authenticated LWS PartyRoom {roomId}.");
 
                 var roundedPings = pings
                     .Where(kv => kv.Value > 0 && kv.Value < 1500)
@@ -272,6 +311,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             }
             catch (Exception ex)
             {
+                SetConnectionState(RelayConnectionState.Reconnecting);
                 LogMessage?.Invoke($"PartyRoom {roomId} reconnecting ({ex.Message})...");
             }
             finally
@@ -282,12 +322,16 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 }
             }
 
-            try
+            if (!ct.IsCancellationRequested)
             {
-                await Task.Delay(backoffMs, ct).ConfigureAwait(false);
-                backoffMs = Math.Min(backoffMs * 2, 12000);
+                SetConnectionState(RelayConnectionState.Reconnecting);
+                try
+                {
+                    await Task.Delay(backoffMs, ct).ConfigureAwait(false);
+                    backoffMs = Math.Min(backoffMs * 2, 12000);
+                }
+                catch (OperationCanceledException) { break; }
             }
-            catch (OperationCanceledException) { break; }
         }
     }
 
@@ -395,9 +439,23 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                     RemotePanicReceived?.Invoke(by);
                     break;
                 }
+
+                case "error":
+                {
+                    string err = doc.RootElement.TryGetProperty("message", out JsonElement msgEl) ? (msgEl.GetString() ?? "Relay error") : "Relay error";
+                    LogMessage?.Invoke($"LWS warning: {err}");
+                    break;
+                }
             }
         }
         catch { }
+    }
+
+    private void SetConnectionState(RelayConnectionState state)
+    {
+        if (_connectionState == state) return;
+        _connectionState = state;
+        ConnectionStateChanged?.Invoke(state);
     }
 
     private Task SendJsonAsync(object payload, CancellationToken ct)

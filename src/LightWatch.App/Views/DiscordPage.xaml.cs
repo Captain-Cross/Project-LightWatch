@@ -55,7 +55,6 @@ public sealed partial class DiscordPage : Page
     {
         App.Runtime.Settings.DiscordCallsign = null;
         App.Runtime.Settings.DiscordAvatarUrl = null;
-        App.Runtime.Settings.DiscordDpapiTokenB64 = null;
         App.Runtime.SaveSettings();
         BindFeedbackText.Text = "Unlinked Discord account locally.";
         RefreshUi();

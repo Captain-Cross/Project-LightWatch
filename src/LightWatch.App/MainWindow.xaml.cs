@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
 
     public event Action? ServersMapViewToggleRequested;
     public event Action? ReplayTutorialRequested;
+    public FrameworkElement PanicButtonAnchor => TopPanicButton;
 
     public MainWindow()
     {
@@ -100,17 +101,19 @@ public sealed partial class MainWindow : Window
 
     public void NavigateToServersAndReplayTutorial()
     {
-        if (ContentFrame.CurrentSourcePageType != typeof(DashboardPage))
-        {
-            ContentFrame.Navigate(typeof(DashboardPage));
-        }
-
         if (RootNavView.MenuItems.FirstOrDefault() is NavigationViewItem serversItem)
         {
             RootNavView.SelectedItem = serversItem;
         }
 
-        DispatcherQueue.TryEnqueue(() => ReplayTutorialRequested?.Invoke());
+        if (ContentFrame.CurrentSourcePageType != typeof(DashboardPage))
+        {
+            ContentFrame.Navigate(typeof(DashboardPage), "replay_tour");
+        }
+        else
+        {
+            DispatcherQueue.TryEnqueue(() => ReplayTutorialRequested?.Invoke());
+        }
     }
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)

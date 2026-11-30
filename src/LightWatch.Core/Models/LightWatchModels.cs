@@ -1,7 +1,5 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Models/LightWatchModels.cs
-// Purpose: Strongly typed data contracts shared across LightWatch.Core and LightWatch.App
-//          (Phase 2.3 Final: adds PartyLockMode, Invite identity preferences, Onboarding &
-//          Startup Restore flags, AudioCueMode, and LastSessionServerStates).
+// Purpose: Strongly typed data contracts shared across LightWatch.Core and LightWatch.App.
 
 using System.Text.Json.Serialization;
 
@@ -113,15 +111,6 @@ public sealed class ProbeEndpoint
     public string Protocol { get; set; } = "TCP";
 }
 
-public sealed class RegionPreset
-{
-    [JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
-
-    [JsonPropertyName("blocked_codes")]
-    public List<string> BlockedCodes { get; set; } = new();
-}
-
 public sealed class ServerProfile
 {
     [JsonPropertyName("slot")]
@@ -203,7 +192,7 @@ public sealed class TeamUpHistoryEntry
 public sealed class AppSettings
 {
     [JsonPropertyName("schema_version")]
-    public string SchemaVersion { get; set; } = "2.3.1";
+    public string SchemaVersion { get; set; } = "2.4.0";
 
     [JsonPropertyName("has_completed_onboarding")]
     public bool HasCompletedOnboarding { get; set; } = false;
@@ -254,19 +243,16 @@ public sealed class AppSettings
     public string BackdropStyle { get; set; } = "MicaAlt";
 
     [JsonPropertyName("remote_db_url")]
-    public string RemoteDbUrl { get; set; } = "https://raw.githubusercontent.com/YOUR-ORG/Project-LightWatch-DB/main/servers.json";
+    public string RemoteDbUrl { get; set; } = "https://raw.githubusercontent.com/Captain-Cross/Project-LightWatch/main/data/servers.json";
 
     [JsonPropertyName("remote_db_sig_url")]
-    public string RemoteDbSigUrl { get; set; } = "https://raw.githubusercontent.com/YOUR-ORG/Project-LightWatch-DB/main/servers.json.sig";
+    public string RemoteDbSigUrl { get; set; } = "https://raw.githubusercontent.com/Captain-Cross/Project-LightWatch/main/data/servers.json.sig";
 
     [JsonPropertyName("ed25519_public_key_b64")]
     public string Ed25519PublicKeyB64 { get; set; } = "REPLACE_WITH_PRODUCTION_ED25519_PUBLIC_KEY_B64";
 
     [JsonPropertyName("telemetry_sealed_box_pubkey_b64")]
     public string TelemetrySealedBoxPubKeyB64 { get; set; } = "REPLACE_WITH_PRODUCTION_P256_PUBLIC_KEY_B64";
-
-    [JsonPropertyName("auto_update_db_daily")]
-    public bool AutoUpdateDbDaily { get; set; } = true;
 
     [JsonPropertyName("last_db_sync_utc")]
     public DateTime? LastDbSyncUtc { get; set; }
@@ -298,14 +284,8 @@ public sealed class AppSettings
     [JsonPropertyName("custom_hotkeys")]
     public List<HotkeyBinding> CustomHotkeys { get; set; } = new();
 
-    [JsonPropertyName("presets")]
-    public List<RegionPreset> Presets { get; set; } = new();
-
     [JsonPropertyName("strip_traceroute_initial_hops")]
     public int StripTracerouteInitialHops { get; set; } = 4;
-
-    [JsonPropertyName("telemetry_opt_in_prompt_on_exit")]
-    public bool TelemetryOptInPromptOnExit { get; set; } = true;
 
     // Invite Identity & Party Link Preferences
     [JsonPropertyName("use_discord_profile_identity")]
@@ -320,7 +300,7 @@ public sealed class AppSettings
     [JsonPropertyName("allow_public_party_link_on_request")]
     public bool AllowPublicPartyLinkOnRequest { get; set; } = false;
 
-    // Phase 3 LWDB Discord zero-OAuth bind state (token stored encrypted via Windows DPAPI)
+    // LWDB Discord zero-OAuth bind state (public display name & avatar URL only — no OAuth token)
     [JsonPropertyName("discord_callsign")]
     public string? DiscordCallsign { get; set; }
 
@@ -329,9 +309,6 @@ public sealed class AppSettings
 
     [JsonPropertyName("discord_derived_color_hex")]
     public string DiscordDerivedColorHex { get; set; } = "#5865F2";
-
-    [JsonPropertyName("discord_dpapi_token_b64")]
-    public string? DiscordDpapiTokenB64 { get; set; }
 
     [JsonPropertyName("team_up_history")]
     public List<TeamUpHistoryEntry> TeamUpHistory { get; set; } = new();

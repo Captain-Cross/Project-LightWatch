@@ -1,6 +1,6 @@
 // File: Project-LightWatch-App/src/LightWatch.Core/Squad/SquadConfigCodec.cs
-// Purpose: Tamper-checked LW1-... / lightwatch://sync/v1/... squad invite codec (v1 + v2),
-//          6-player roster cap, Passcode & Live Animal Picture party locks (salted SHA-256),
+// Purpose: Tamper-checked LW1-... / lightwatch://sync/v1/... squad invite codec (v2 with
+//          128-bit LWS RoomToken), 6-player roster cap, Passcode & Live Animal Picture locks,
 //          live Cloudflare PartyRoom roster sync, and Overwatch Party Predicted Server math.
 
 using System.Security.Cryptography;
@@ -51,7 +51,8 @@ public sealed record SquadShareResult(
     string DbVersion,
     IReadOnlyList<string> BlockedCodes,
     PartyLockMode LockMode = PartyLockMode.None,
-    bool AllowPublicLinkOnRequest = false);
+    bool AllowPublicLinkOnRequest = false,
+    string RoomToken = "");
 
 public sealed record SquadImportResult(
     string RoomId,
@@ -59,7 +60,8 @@ public sealed record SquadImportResult(
     IReadOnlyList<string> BlockedCodes,
     bool DbVersionMatches,
     PartyLockMode LockMode = PartyLockMode.None,
-    bool AllowPublicLinkOnRequest = false)
+    bool AllowPublicLinkOnRequest = false,
+    string RoomToken = "")
 {
     public string? DbVersionWarning => DbVersionMatches
         ? null
@@ -90,6 +92,7 @@ public sealed class SquadConfigCodec
     {
         [JsonPropertyName("v")] public int Version { get; set; } = 2;
         [JsonPropertyName("r")] public string RoomId { get; set; } = string.Empty;
+        [JsonPropertyName("rt")] public string? RoomToken { get; set; }
         [JsonPropertyName("db")] public string DbVersion { get; set; } = string.Empty;
         [JsonPropertyName("b")] public List<string> Blocked { get; set; } = new();
         [JsonPropertyName("lm")] public int LockMode { get; set; }
@@ -104,6 +107,7 @@ public sealed class SquadConfigCodec
 
     public bool IsActive { get; private set; }
     public string? RoomId { get; private set; }
+    public string? RoomToken { get; private set; }
     public string? ShareCode { get; private set; }
     public string? ShareUri { get; private set; }
     public PartyLockMode ActiveLockMode { get; private set; } = PartyLockMode.None;
@@ -161,10 +165,12 @@ public sealed class SquadConfigCodec
         }
 
         string roomId = Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
+        string roomToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         var payload = new WirePayload
         {
             Version = 2,
             RoomId = roomId,
+            RoomToken = roomToken,
             DbVersion = dbVersion,
             Blocked = normalized,
             LockMode = (int)lockMode,
@@ -185,6 +191,7 @@ public sealed class SquadConfigCodec
         {
             IsActive = true;
             RoomId = roomId;
+            RoomToken = roomToken;
             ShareCode = code;
             ShareUri = uri;
             ActiveLockMode = lockMode;
@@ -205,7 +212,7 @@ public sealed class SquadConfigCodec
             });
         }
 
-        return new SquadShareResult(roomId, code, uri, dbVersion, normalized, lockMode, allowPublicLinkOnRequest);
+        return new SquadShareResult(roomId, code, uri, dbVersion, normalized, lockMode, allowPublicLinkOnRequest, roomToken);
     }
 
     public static SquadCodeInspection InspectShareCode(string rawCodeOrUri)
@@ -275,11 +282,15 @@ public sealed class SquadConfigCodec
             .ToList();
 
         string cleanCode = ExtractCleanCode(rawCodeOrUri);
+        string resolvedToken = !string.IsNullOrWhiteSpace(payload.RoomToken)
+            ? payload.RoomToken.Trim()
+            : DeriveFallbackRoomToken(payload.RoomId, cleanCode);
 
         lock (_lock)
         {
             IsActive = true;
             RoomId = payload.RoomId;
+            RoomToken = resolvedToken;
             ShareCode = cleanCode;
             ShareUri = $"lightwatch://sync/v1/{cleanCode}";
             ActiveLockMode = mode;
@@ -311,7 +322,7 @@ public sealed class SquadConfigCodec
         }
 
         bool dbMatches = string.Equals(payload.DbVersion, localDb.DbVersion, StringComparison.OrdinalIgnoreCase);
-        return new SquadImportResult(payload.RoomId, payload.DbVersion, acceptedBlocks, dbMatches, mode, payload.AllowPublicLink);
+        return new SquadImportResult(payload.RoomId, payload.DbVersion, acceptedBlocks, dbMatches, mode, payload.AllowPublicLink, resolvedToken);
     }
 
     public SquadAddMemberResult AddTeammate(
@@ -427,6 +438,7 @@ public sealed class SquadConfigCodec
         {
             IsActive = false;
             RoomId = null;
+            RoomToken = null;
             ShareCode = null;
             ShareUri = null;
             ActiveLockMode = PartyLockMode.None;
@@ -434,6 +446,12 @@ public sealed class SquadConfigCodec
             HasRuleMismatchWarning = false;
             _members.Clear();
         }
+    }
+
+    private static string DeriveFallbackRoomToken(string roomId, string cleanCode)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes($"LW-ROOM-V2:{roomId}:{cleanCode}"));
+        return Convert.ToHexString(hash)[..32];
     }
 
     private static string ExtractCleanCode(string rawCodeOrUri)

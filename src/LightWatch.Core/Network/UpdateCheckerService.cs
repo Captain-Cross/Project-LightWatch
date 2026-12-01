@@ -17,7 +17,7 @@ public sealed record UpdateCheckResult(
 
 public sealed class UpdateCheckerService
 {
-    public const string CurrentAppVersion = "0.2.5-beta-1";
+    public const string CurrentAppVersion = "0.2.5-beta-2";
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/Captain-Cross/Project-LightWatch/releases/latest";
     private const string ReleasesPageUrl = "https://github.com/Captain-Cross/Project-LightWatch/releases";
 

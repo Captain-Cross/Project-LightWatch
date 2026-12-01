@@ -53,7 +53,8 @@ public sealed record ShortRoomJoinResult(
     bool AllowPublic,
     string LeaderName,
     string? Message,
-    int AttemptsRemaining = 3);
+    int AttemptsRemaining = 3,
+    IReadOnlyList<string>? PreferredCodes = null);
 
 public sealed record DiscordShareResult(
     bool Ok,
@@ -97,6 +98,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
     private bool _localAllowPublic;
     private Dictionary<string, double> _localPings = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _localBlockedCodes = new();
+    private List<string> _localPreferredCodes = new();
     private RelayConnectionState _connectionState = RelayConnectionState.Disconnected;
     private bool _disposed;
 
@@ -108,7 +110,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
 
     public event Action<RelayConnectionState>? ConnectionStateChanged;
     public event Action<IReadOnlyList<SquadMember>, bool>? RosterReceived;
-    public event Action<string, IReadOnlyList<string>, string>? RulesSyncReceived;
+    public event Action<string, IReadOnlyList<string>, IReadOnlyList<string>, string>? RulesSyncReceived;
     public event Action<string>? RemotePanicReceived;
     public event Action<string>? SquadDisbandedReceived;
     public event Action<string>? KickedFromSquadReceived;
@@ -129,6 +131,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         string? avatarUrl,
         IReadOnlyDictionary<string, double>? initialPings,
         IReadOnlyCollection<string>? initialBlockedCodes,
+        IReadOnlyCollection<string>? initialPreferredCodes = null,
         string? roomToken = null,
         string? dbVersion = null,
         PartyLockMode lockMode = PartyLockMode.None,
@@ -165,6 +168,9 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 : new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             _localBlockedCodes = initialBlockedCodes != null
                 ? initialBlockedCodes.Select(c => c.ToLowerInvariant()).Distinct().ToList()
+                : new List<string>();
+            _localPreferredCodes = initialPreferredCodes != null
+                ? initialPreferredCodes.Select(c => c.ToLowerInvariant()).Distinct().ToList()
                 : new List<string>();
             _roomCts = new CancellationTokenSource();
         }
@@ -264,7 +270,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 return new ShortRoomJoinResult(
                     true, body.RoomToken, body.DbVersion ?? "",
                     body.BlockedCodes ?? [], mode, body.AllowPublic,
-                    body.LeaderName ?? "Squad Leader", null, body.AttemptsRemaining ?? 3);
+                    body.LeaderName ?? "Squad Leader", null, body.AttemptsRemaining ?? 3, body.PreferredCodes ?? []);
             }
 
             PartyLockMode errMode = body != null && Enum.IsDefined(typeof(PartyLockMode), body.LockMode)
@@ -422,9 +428,15 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         return SendJsonAsync(new { type = "pings", pings = rounded }, ct);
     }
 
-    public Task SendRulesAsync(IReadOnlyCollection<string> blockedCodes, string dbVersion, CancellationToken ct = default)
+    public Task SendRulesAsync(IReadOnlyCollection<string> blockedCodes, string dbVersion, CancellationToken ct = default, IReadOnlyCollection<string>? preferredCodes = null)
     {
         List<string> normalized = blockedCodes
+            .Select(c => c.Trim().ToLowerInvariant())
+            .Where(c => c.Length > 0)
+            .Distinct()
+            .ToList();
+
+        List<string> normPref = (preferredCodes ?? [])
             .Select(c => c.Trim().ToLowerInvariant())
             .Where(c => c.Length > 0)
             .Distinct()
@@ -433,10 +445,11 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         lock (_stateLock)
         {
             _localBlockedCodes = normalized;
+            _localPreferredCodes = normPref;
             _localDbVersion = dbVersion;
         }
 
-        return SendJsonAsync(new { type = "rules", blockedCodes = normalized, dbVersion }, ct);
+        return SendJsonAsync(new { type = "rules", blockedCodes = normalized, preferredCodes = normPref, dbVersion }, ct);
     }
 
     public Task SendDisbandAsync(CancellationToken ct = default)
@@ -545,6 +558,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
             List<string> animalChoices;
             Dictionary<string, double> pings;
             List<string> blocked;
+            List<string> preferred;
 
             lock (_stateLock)
             {
@@ -563,6 +577,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                 allowPublic = _localAllowPublic;
                 pings = new Dictionary<string, double>(_localPings, StringComparer.OrdinalIgnoreCase);
                 blocked = new List<string>(_localBlockedCodes);
+                preferred = new List<string>(_localPreferredCodes);
             }
 
             if (string.IsNullOrWhiteSpace(roomId) || string.IsNullOrWhiteSpace(token)) break;
@@ -603,6 +618,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                     dbVersion = dbVer,
                     pings = roundedPings,
                     blockedCodes = blocked,
+                    preferredCodes = preferred,
                     lockMode,
                     lockSalt,
                     lockHash,
@@ -754,7 +770,16 @@ public sealed class WebSocketPartyRelayClient : IDisposable
                             if (!string.IsNullOrWhiteSpace(code)) codes.Add(code.ToLowerInvariant());
                         }
                     }
-                    RulesSyncReceived?.Invoke(from, codes, dbVer);
+                    var prefCodes = new List<string>();
+                    if (doc.RootElement.TryGetProperty("preferredCodes", out JsonElement pEl) && pEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement item in pEl.EnumerateArray())
+                        {
+                            string? code = item.GetString();
+                            if (!string.IsNullOrWhiteSpace(code)) prefCodes.Add(code.ToLowerInvariant());
+                        }
+                    }
+                    RulesSyncReceived?.Invoke(from, codes, prefCodes, dbVer);
                     break;
                 }
 
@@ -888,6 +913,7 @@ public sealed class WebSocketPartyRelayClient : IDisposable
         [JsonPropertyName("roomToken")] public string? RoomToken { get; set; }
         [JsonPropertyName("dbVersion")] public string? DbVersion { get; set; }
         [JsonPropertyName("blockedCodes")] public List<string>? BlockedCodes { get; set; }
+        [JsonPropertyName("preferredCodes")] public List<string>? PreferredCodes { get; set; }
         [JsonPropertyName("lockMode")] public int LockMode { get; set; }
         [JsonPropertyName("allowPublic")] public bool AllowPublic { get; set; }
         [JsonPropertyName("leaderName")] public string? LeaderName { get; set; }

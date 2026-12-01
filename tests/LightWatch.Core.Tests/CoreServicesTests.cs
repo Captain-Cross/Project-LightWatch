@@ -337,9 +337,7 @@ public sealed class CoreServicesTests
     {
         Assert.Empty(BlizzardRelayService.GetStrictRelayContainmentCidrs(strictRelayContainment: false, hasAnyBlockedDatacenters: true));
         Assert.Empty(BlizzardRelayService.GetStrictRelayContainmentCidrs(strictRelayContainment: true, hasAnyBlockedDatacenters: false));
-
-        string[] contained = BlizzardRelayService.GetStrictRelayContainmentCidrs(strictRelayContainment: true, hasAnyBlockedDatacenters: true);
-        Assert.Equal([BlizzardRelayService.PrimaryRelayCidr], contained);
+        Assert.Empty(BlizzardRelayService.GetStrictRelayContainmentCidrs(strictRelayContainment: true, hasAnyBlockedDatacenters: true));
     }
 
     [Fact]

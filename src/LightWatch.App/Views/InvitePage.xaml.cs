@@ -684,7 +684,8 @@ public sealed partial class InvitePage : Page
                     memberAvatarUrl: id.AvatarUrl,
                     memberPings: App.Runtime.GetLocalPingSnapshot(),
                     memberDiscordUserId: App.Runtime.Settings.DiscordUserId,
-                    memberClientId: App.Runtime.LiveRelay.LocalClientId);
+                    memberClientId: App.Runtime.LiveRelay.LocalClientId,
+                    remotePreferredCodes: joinRes.PreferredCodes);
 
                 ApplyJoinedRulesAndConnect(imported);
                 return;

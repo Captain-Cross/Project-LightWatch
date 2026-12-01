@@ -9,6 +9,7 @@ export interface RoomManifest {
   roomToken: string;
   dbVersion: string;
   blockedCodes: string[];
+  preferredCodes: string[];
   lockMode: number; // 0=None, 1=Passcode, 2=AnimalPicture
   lockSalt?: string;
   lockHash?: string;
@@ -28,6 +29,7 @@ export interface MemberAttachment {
   avatarUrl?: string;
   pings: Record<string, number>;
   blockedCodes: string[];
+  preferredCodes: string[];
   joinedAtUtc: string;
   rateWindowStartMs: number;
   rateWindowCount: number;
@@ -43,6 +45,7 @@ interface IncomingPacket {
   discordUserId?: string;
   pings?: Record<string, number>;
   blockedCodes?: string[];
+  preferredCodes?: string[];
   dbVersion?: string;
   triggeredBy?: string;
   lockMode?: number;
@@ -209,6 +212,7 @@ export class PartyRoom extends DurableObject<unknown> {
         roomToken: manifest.roomToken,
         dbVersion: manifest.dbVersion,
         blockedCodes: manifest.blockedCodes,
+        preferredCodes: manifest.preferredCodes ?? [],
         lockMode: manifest.lockMode,
         allowPublic: manifest.allowPublic,
         leaderName: manifest.leaderName,
@@ -294,6 +298,7 @@ export class PartyRoom extends DurableObject<unknown> {
       accentColorHex: sanitizeHex(url.searchParams.get("color")),
       pings: {},
       blockedCodes: [],
+      preferredCodes: [],
       joinedAtUtc: new Date().toISOString(),
       rateWindowStartMs: Date.now(),
       rateWindowCount: 0,
@@ -302,6 +307,7 @@ export class PartyRoom extends DurableObject<unknown> {
             roomToken: providedToken,
             dbVersion: "",
             blockedCodes: [],
+            preferredCodes: [],
             lockMode: 0,
             animalChoices: [],
             allowPublic: false,
@@ -363,6 +369,7 @@ export class PartyRoom extends DurableObject<unknown> {
       case "hello": {
         const cleanName = sanitizeLabel(packet.displayName, rateUpdated.displayName);
         const cleanCodes = sanitizeCodes(packet.blockedCodes) ?? rateUpdated.blockedCodes;
+        const cleanPreferred = sanitizeCodes(packet.preferredCodes) ?? rateUpdated.preferredCodes ?? [];
         const cleanDbVer =
           typeof packet.dbVersion === "string"
             ? packet.dbVersion.slice(0, 32)
@@ -376,6 +383,7 @@ export class PartyRoom extends DurableObject<unknown> {
             leaderName: cleanName,
             dbVersion: cleanDbVer,
             blockedCodes: cleanCodes,
+            preferredCodes: cleanPreferred,
             lockMode: typeof packet.lockMode === "number" ? packet.lockMode : updatedManifest.lockMode,
             lockSalt: typeof packet.lockSalt === "string" ? packet.lockSalt.slice(0, 32) : updatedManifest.lockSalt,
             lockHash: typeof packet.lockHash === "string" ? packet.lockHash.slice(0, 32) : updatedManifest.lockHash,
@@ -392,6 +400,7 @@ export class PartyRoom extends DurableObject<unknown> {
           avatarUrl: sanitizeAvatarUrl(packet.avatarUrl) ?? rateUpdated.avatarUrl,
           pings: sanitizePings(packet.pings) ?? rateUpdated.pings,
           blockedCodes: cleanCodes,
+          preferredCodes: cleanPreferred,
           roomManifest: updatedManifest,
         };
         ws.serializeAttachment(updated);
@@ -410,17 +419,19 @@ export class PartyRoom extends DurableObject<unknown> {
 
       case "rules": {
         const cleanCodes = sanitizeCodes(packet.blockedCodes) ?? [];
+        const cleanPreferred = sanitizeCodes(packet.preferredCodes) ?? [];
         const cleanDbVer = typeof packet.dbVersion === "string" ? packet.dbVersion.slice(0, 32) : "";
         const updatedManifest = rateUpdated.roomManifest
-          ? { ...rateUpdated.roomManifest, blockedCodes: cleanCodes, dbVersion: cleanDbVer || rateUpdated.roomManifest.dbVersion }
+          ? { ...rateUpdated.roomManifest, blockedCodes: cleanCodes, preferredCodes: cleanPreferred, dbVersion: cleanDbVer || rateUpdated.roomManifest.dbVersion }
           : undefined;
 
-        ws.serializeAttachment({ ...rateUpdated, blockedCodes: cleanCodes, roomManifest: updatedManifest });
+        ws.serializeAttachment({ ...rateUpdated, blockedCodes: cleanCodes, preferredCodes: cleanPreferred, roomManifest: updatedManifest });
         this.broadcastJson(
           {
             type: "rules_sync",
             from: rateUpdated.displayName,
             blockedCodes: cleanCodes,
+            preferredCodes: cleanPreferred,
             dbVersion: cleanDbVer,
             timestampUtc: new Date().toISOString(),
           },
@@ -641,6 +652,7 @@ export class PartyRoom extends DurableObject<unknown> {
         avatarUrl: att.avatarUrl,
         pings: att.pings,
         blockedCodes: att.blockedCodes,
+        preferredCodes: att.preferredCodes ?? [],
         joinedAtUtc: att.joinedAtUtc,
       });
     }

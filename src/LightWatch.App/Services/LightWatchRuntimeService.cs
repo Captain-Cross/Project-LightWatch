@@ -272,7 +272,7 @@ public sealed class LightWatchRuntimeService : IDisposable
             PartyRosterChanged?.Invoke();
         };
 
-        LiveRelay.RulesSyncReceived += (fromName, blockedCodes, _) =>
+        LiveRelay.RulesSyncReceived += (fromName, blockedCodes, preferredCodes, _) =>
         {
             List<string> localEffective = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, GetServerStatesSnapshot());
             var localSet = new HashSet<string>(localEffective, StringComparer.OrdinalIgnoreCase);
@@ -304,6 +304,10 @@ public sealed class LightWatchRuntimeService : IDisposable
                         foreach (string code in blockedCodes)
                         {
                             Settings.ServerStates[code] = ServerSelectionState.Blocked;
+                        }
+                        foreach (string code in preferredCodes)
+                        {
+                            Settings.ServerStates[code] = ServerSelectionState.Preferred;
                         }
                     }
                     SaveSettings();
@@ -366,6 +370,7 @@ public sealed class LightWatchRuntimeService : IDisposable
             avatarUrl: id.AvatarUrl,
             initialPings: GetLocalPingSnapshot(),
             initialBlockedCodes: effectiveBlocks,
+            initialPreferredCodes: GetServerStatesSnapshot().Where(kv => kv.Value == ServerSelectionState.Preferred).Select(kv => kv.Key).ToList(),
             roomToken: SquadCodec.RoomToken,
             dbVersion: Database.DbVersion,
             lockMode: SquadCodec.ActiveLockMode,
@@ -711,7 +716,7 @@ public sealed class LightWatchRuntimeService : IDisposable
             Settings.Profiles = AppSettings.CreateDefaultProfiles();
             Settings.CustomHotkeys = RawInputHotkeyListener.GetDefaultBindings();
             Settings.BackdropStyle = "MicaAlt";
-            Settings.StrictRelayContainment = true;
+            Settings.StrictRelayContainment = false;
             Settings.EnableResourceCaps = true;
             Settings.PinToLastCpuThread = true;
             Settings.EnableEcoQoSWhenIdle = true;
@@ -813,7 +818,7 @@ public sealed class LightWatchRuntimeService : IDisposable
         {
             ServerSelectionState.Default => ServerSelectionState.Preferred,
             ServerSelectionState.Preferred => ServerSelectionState.Blocked,
-            _ => ServerSelectionState.Preferred
+            _ => ServerSelectionState.Default
         };
 
         SetServerState(code, next);
@@ -1084,12 +1089,13 @@ public sealed class LightWatchRuntimeService : IDisposable
         SaveSettings();
 
         Logs.Log("WFP", res.State == "ARMED"
-            ? $"ENGAGED {res.ActiveFilterCount} kernel filter(s) in {res.ElapsedMs} ms | Blocked DCs: [{string.Join(", ", normalized)}] | Relay Containment: {(Settings.StrictRelayContainment ? "ON (137.221.64.0/18)" : "OFF")} | Login Exemptions: {exemptLoginIps.Length}"
+            ? $"ENGAGED {res.ActiveFilterCount} kernel filter(s) in {res.ElapsedMs} ms | Blocked DCs: [{string.Join(", ", normalized)}] | Relay Containment: {(Settings.StrictRelayContainment ? "ON (Safe Mode)" : "OFF")} | Login Exemptions: {exemptLoginIps.Length}"
             : $"DISENGAGED (0 active filters flushed in {res.ElapsedMs} ms).");
 
         if (broadcastToParty && LiveRelay.IsConnected)
         {
-            _ = LiveRelay.SendRulesAsync(normalized, Database.DbVersion, _shutdownCts.Token);
+            List<string> preferredNow = GetServerStatesSnapshot().Where(kv => kv.Value == ServerSelectionState.Preferred).Select(kv => kv.Key).ToList();
+            _ = LiveRelay.SendRulesAsync(normalized, Database.DbVersion, _shutdownCts.Token, preferredNow);
         }
 
         FilterStateChanged?.Invoke(FilterState);

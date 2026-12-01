@@ -129,7 +129,7 @@
         <!-- Explicit 3-State Filter Interaction Markers -->
         <TextBlock
             Grid.Row="2"
-            Text="Instant Apply  •  1st Click: Force (Green ✓)  •  2nd Click: Block (Red ✕)  •  Double-Click: No Filter (Default)"
+            Text="Instant Apply  •  Left-Click cycles: Force (Green ✓) → Block (Red ✕) → No Filter  •  Right-Click: Clear to No Filter"
             FontSize="12"
             Foreground="{StaticResource LwCoolSteelBrush}"
             TextWrapping="WrapWholeWords"
@@ -195,10 +195,11 @@
                                     BorderBrush="{x:Bind RowBorderBrush, Mode=OneWay}"
                                     BorderThickness="1.2"
                                     IsTapEnabled="True"
-                                    IsDoubleTapEnabled="True"
+                                    IsDoubleTapEnabled="False"
+                                    IsRightTapEnabled="True"
                                     Tag="{x:Bind Code}"
                                     Tapped="OnServerRowTapped"
-                                    DoubleTapped="OnServerRowDoubleTapped"
+                                    RightTapped="OnServerRowRightTapped"
                                     PointerEntered="OnServerRowPointerEntered"
                                     PointerExited="OnServerRowPointerExited"
                                     ToolTipService.ToolTip="{x:Bind ReliabilityTooltip}">
@@ -270,7 +271,7 @@
         <TeachingTip
             x:Name="OnboardingTip2"
             Title="2/4 • Enable, Block, or Clear Server Filters"
-            Subtitle="• 1st Click = FORCE / PREFERRED (Green ✓) — routes only to green servers.&#x0a;• 2nd Click = BLOCK / DENY (Red ✕) — blocks this specific server.&#x0a;• Double-Click = NO FILTER (Default) — removes any filter on this server.&#x0a;Changes engage automatically — no Apply button needed."
+            Subtitle="• 1st Click = FORCE / PREFERRED (Green ✓) — routes only to green servers.&#x0a;• 2nd Click = BLOCK / DENY (Red ✕) — blocks this specific server.&#x0a;• 3rd Click (or Right-Click) = NO FILTER (Default) — removes any filter on this server.&#x0a;Changes engage automatically — no Apply button needed."
             IsLightDismissEnabled="False"
             PreferredPlacement="Bottom"
             ActionButtonContent="Next"

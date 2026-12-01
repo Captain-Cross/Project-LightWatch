@@ -64,7 +64,8 @@ public sealed record SquadImportResult(
     bool DbVersionMatches,
     PartyLockMode LockMode = PartyLockMode.None,
     bool AllowPublicLinkOnRequest = false,
-    string RoomToken = "")
+    string RoomToken = "",
+    IReadOnlyList<string>? PreferredCodes = null)
 {
     public string? DbVersionWarning => DbVersionMatches
         ? null
@@ -427,7 +428,8 @@ public sealed class SquadConfigCodec
         string? memberAvatarUrl,
         IReadOnlyDictionary<string, double>? memberPings,
         string? memberDiscordUserId = null,
-        string? memberClientId = null)
+        string? memberClientId = null,
+        IEnumerable<string>? remotePreferredCodes = null)
     {
         var validCodes = new HashSet<string>(localDb.Datacenters.Select(d => d.Code), StringComparer.OrdinalIgnoreCase);
         List<string> acceptedBlocks = remoteBlockedCodes
@@ -478,7 +480,13 @@ public sealed class SquadConfigCodec
         }
 
         bool dbMatches = string.Equals(remoteDbVersion, localDb.DbVersion, StringComparison.OrdinalIgnoreCase);
-        return new SquadImportResult(cleanRoom, remoteDbVersion, acceptedBlocks, dbMatches, lockMode, allowPublicLink, roomToken);
+        List<string> acceptedPreferred = (remotePreferredCodes ?? [])
+            .Where(c => validCodes.Contains(c))
+            .Select(c => c.ToLowerInvariant())
+            .Distinct()
+            .OrderBy(c => c, StringComparer.Ordinal)
+            .ToList();
+        return new SquadImportResult(cleanRoom, remoteDbVersion, acceptedBlocks, dbMatches, lockMode, allowPublicLink, roomToken, acceptedPreferred);
     }
 
     public static SquadCodeInspection InspectShareCode(string rawCodeOrUri)

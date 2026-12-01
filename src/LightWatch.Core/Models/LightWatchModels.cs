@@ -228,7 +228,7 @@ public sealed class AppSettings
     public bool EnableResourceCaps { get; set; } = true;
 
     [JsonPropertyName("strict_relay_containment")]
-    public bool StrictRelayContainment { get; set; } = true;
+    public bool StrictRelayContainment { get; set; } = false;
 
     [JsonPropertyName("advanced_log_mode")]
     public bool AdvancedLogMode { get; set; } = false;

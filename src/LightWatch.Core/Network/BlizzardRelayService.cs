@@ -74,12 +74,10 @@ public static partial class BlizzardRelayService
     /// </summary>
     public static string[] GetStrictRelayContainmentCidrs(bool strictRelayContainment, bool hasAnyBlockedDatacenters)
     {
-        if (!strictRelayContainment || !hasAnyBlockedDatacenters)
-        {
-            return [];
-        }
-
-        return [PrimaryRelayCidr];
+        // Blanket blocking 137.221.64.0/18 overlaps Singapore (137.221.112.0/24), Americas bare-metal,
+        // and Blizzard's global match-handoff relays used after Competitive map/hero bans.
+        // Datacenter-specific AS57976 /24 blocks are already handled safely per datacenter in servers.json.
+        return [];
     }
 
     /// <summary>

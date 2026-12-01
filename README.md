@@ -43,6 +43,19 @@ Radical transparency is a core requirement of Project LightWatch. Every network 
 
 For full legal and Discord bot details, see [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
 
+
+## Updating LightWatch & Automatic Server Database Sync
+
+### 1. Server IP Database & Reliability Rankings (Automatic OTA — No App Update Needed)
+You **never** need to reinstall LightWatch to get new Overwatch server IP ranges or updated community reliability rankings:
+* LightWatch automatically syncs `data/servers.json`, official Google Cloud & AWS prefix feeds, and live community reliability scores from LWS **on every launch** and **every 3 hours** in the background (automatically paused during live matches).
+* To pull fresh IP ranges immediately, open **Settings → Server Database & Community Reliability Sync → Force Sync Cloud + LWS DB**.
+
+### 2. Desktop App Updates (In-App Update Notifier)
+* On launch, LightWatch performs a read-only check against GitHub Releases (zero telemetry). When a newer version is available, a gold **`Update vX.Y.Z`** pill appears in the top title bar.
+* **Installer Users (Recommended):** Click the **`Update`** pill to open GitHub Releases, download the new `LightWatch-Setup-*.exe`, and run it. The installer automatically closes any running tray instance, upgrades in place, and **preserves all your settings, server profiles, Discord link, and local match history**.
+* **Portable ZIP Users:** Extract the new ZIP into a fresh folder and copy over your existing `app\config\` folder and `app\data\local_history.json` to keep your profiles and history.
+
 ## Architecture
 
 - **`src/LightWatch.Core/`:** `.NET 10` core engine (WFP, ETW, Raw Input hotkeys, Prober, Cloud Sync, Privacy Sanitizer, Local History, and WebSocket Party Relay client) with 20 automated xUnit v3 tests.

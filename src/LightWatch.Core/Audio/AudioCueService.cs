@@ -58,7 +58,7 @@ public sealed class AudioCueService : IDisposable
 
     public void PlayCue(string cueKey, bool enabled = true, double volume = 0.85)
     {
-        if (!enabled || _disposed || volume <= 0.01) return;
+        if (!enabled || _disposed || volume <= 0.0001) return;
 
         if (!_wavCache.TryGetValue(cueKey, out byte[]? rawWav))
         {
@@ -90,7 +90,8 @@ public sealed class AudioCueService : IDisposable
                 Volatile.Write(ref _cachedVolumePercent, volPct);
             }
 
-            playbackBuffer = _scaledCache.GetOrAdd(cueKey, _ => ScalePcm16Wav(rawWav, clampedVol));
+            double perceptualGain = Math.Clamp(Math.Pow(clampedVol, 0.72), 0.035, 1.0);
+            playbackBuffer = _scaledCache.GetOrAdd(cueKey, _ => ScalePcm16Wav(rawWav, perceptualGain));
         }
 
         ThreadPool.QueueUserWorkItem(_ =>

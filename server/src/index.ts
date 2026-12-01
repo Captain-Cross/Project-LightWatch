@@ -131,7 +131,7 @@ export default {
         service: "Project LightWatch Sync Server (LWS), Server Intel Hub & Discord Bot (LWDB)",
         status: "online",
         storage: "ephemeral squad rooms + zero-PII aggregate server reliability only",
-        version: "0.2.5-beta-1",
+        version: "0.2.5-beta-2",
       });
     }
 

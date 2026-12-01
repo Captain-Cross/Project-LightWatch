@@ -721,7 +721,7 @@ public sealed partial class DashboardPage : Page
                 : string.Format("{0}  •  {1}% reliability", codeUpper, relPct);
 
             string tooltip = string.Format(
-                "Click: Force (Green ✓) / Block (Red ✕) • Double-Click: No Filter\nLWS Community Reliability: {0}% ({1} upvotes, {2} downvotes, {3} leaks)",
+                "Left-Click: Force (Green ✓) → Block (Red ✕) → No Filter • Right-Click: Clear\nLWS Community Reliability: {0}% ({1} upvotes, {2} downvotes, {3} leaks)",
                 relPct, dc.CommunityUpvotes, dc.CommunityDownvotes, dc.CommunityLeaks);
 
             var item = new DatacenterRowItem
@@ -755,7 +755,7 @@ public sealed partial class DashboardPage : Page
         if (sender is Border { Tag: string code }) App.Runtime.ToggleServerState(code);
     }
 
-    private void OnServerRowDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    private void OnServerRowRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
         if (sender is Border { Tag: string code })
         {

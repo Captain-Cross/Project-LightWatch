@@ -2,8 +2,8 @@
   "_file": "Project-LightWatch/data/servers.json",
   "_description": "Seed Overwatch datacenter database categorized by Datacenter Code -> Provider/ASN -> CIDR ranges, plus stable TCP probe anchors and crowdsourced reliability rankings.",
   "schema_version": "1.0.0",
-  "db_version": "2026.11.29-alpha",
-  "generated_utc": "2026-11-29T00:00:00Z",
+  "db_version": "2026.12.01-beta2",
+  "generated_utc": "2026-12-01T16:27:06Z",
   "signature_algorithm": "Ed25519",
   "datacenters": [
     {
@@ -219,11 +219,11 @@
         "protocol": "TCP"
       },
       "cidrs_v4": [
-        "34.90.0.0/15",
-        "34.141.128.0/17",
-        "35.204.0.0/16",
         "137.221.78.0/24",
-        "185.60.112.0/22"
+        "185.60.113.0/24",
+        "34.141.128.0/17",
+        "34.90.0.0/15",
+        "35.204.0.0/16"
       ],
       "cidrs_v6": [],
       "confidence_score": 0.93,

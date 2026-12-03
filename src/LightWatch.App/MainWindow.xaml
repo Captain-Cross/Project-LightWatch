@@ -62,6 +62,19 @@
                     <TextBlock x:Name="ActiveMatchText" Text="IN MATCH" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource LwHardLightCyanGlowBrush}" />
                 </Border>
                 <Button
+                    x:Name="DbUpdateAvailableButton"
+                    Click="OnManualDbUpdateClick"
+                    Visibility="Collapsed"
+                    Padding="10,3"
+                    CornerRadius="11"
+                    Background="#3528C8FF"
+                    BorderBrush="#AA28C8FF"
+                    BorderThickness="1"
+                    ToolTipService.ToolTip="A newer Overwatch Server IP Database is ready on LWS — click to update now">
+                    <TextBlock x:Name="DbUpdateAvailableText" Text="Server DB Update" FontSize="11" FontWeight="Bold" Foreground="#67E8F9" />
+                </Button>
+
+                <Button
                     x:Name="UpdateAvailableButton"
                     Click="OnOpenUpdateReleaseClick"
                     Visibility="Collapsed"
@@ -168,6 +181,11 @@
                             <FontIcon Glyph="&#xE713;" />
                         </NavigationViewItem.Icon>
                     </NavigationViewItem>
+                    <NavigationViewItem Content="Shut Down" Tag="Shutdown" SelectsOnInvoked="False" ToolTipService.ToolTip="Close Project LightWatch completely (flushes filters &amp; exits system tray)">
+                        <NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE7E8;" Foreground="#FCA5A5" />
+                        </NavigationViewItem.Icon>
+                    </NavigationViewItem>
                 </NavigationView.FooterMenuItems>
 
                 <!-- Dedicated Startup Banner + Content + Bottom Party Dock Layout -->
@@ -185,6 +203,33 @@
             </NavigationView>
 
             <!-- Strictly In-App Overwatch-Style Top-Center Drop-Down Notifications -->
+            
+            <!-- Animated LWS Server Database Sync Overlay (Warns User to Wait Before Launching Overwatch) -->
+            <Grid
+                x:Name="DbSyncOverlay"
+                Visibility="Collapsed"
+                Background="#CC060C16"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch">
+                <Border
+                    MaxWidth="440"
+                    Padding="26,22"
+                    CornerRadius="14"
+                    Background="#F20D1726"
+                    BorderBrush="#AA28C8FF"
+                    BorderThickness="1.5"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                    <StackPanel Spacing="12" HorizontalAlignment="Center">
+                        <ProgressRing x:Name="DbSyncSpinner" IsActive="False" Width="38" Height="38" Foreground="#28C8FF" HorizontalAlignment="Center" />
+                        <TextBlock Text="UPDATING SERVER DATABASE" FontSize="13" FontWeight="Bold" CharacterSpacing="80" Foreground="#67E8F9" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="DbSyncOverlayMessage" Text="Syncing latest Overwatch server IP ranges from LWS..." FontSize="13" Foreground="#F4F1EA" TextAlignment="Center" TextWrapping="WrapWholeWords" />
+                        <ProgressBar x:Name="DbSyncProgressBar" IsIndeterminate="True" Width="340" Foreground="#28C8FF" Margin="0,4,0,2" />
+                        <TextBlock Text="Please wait until this finishes before launching Overwatch." FontSize="11.5" FontWeight="SemiBold" Foreground="#FDE68A" TextAlignment="Center" TextWrapping="WrapWholeWords" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
             <controls:LwNotificationHost x:Name="NotificationHost" />
         </Grid>
     </Grid>

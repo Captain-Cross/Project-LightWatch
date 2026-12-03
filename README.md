@@ -46,10 +46,11 @@ For full legal and Discord bot details, see [PRIVACY.md](PRIVACY.md) and [TERMS.
 
 ## Updating LightWatch & Automatic Server Database Sync
 
-### 1. Server IP Database & Reliability Rankings (Automatic OTA — No App Update Needed)
-You **never** need to reinstall LightWatch to get new Overwatch server IP ranges or updated community reliability rankings:
-* LightWatch automatically syncs `data/servers.json`, official Google Cloud & AWS prefix feeds, and live community reliability scores from LWS **on every launch** and **every 3 hours** in the background (automatically paused during live matches).
-* To pull fresh IP ranges immediately, open **Settings → Server Database & Community Reliability Sync → Force Sync Cloud + LWS DB**.
+### 1. Zero-Hardcoded Server IP Database (100% LWS OTA — No App Update Needed)
+Project LightWatch ships with **zero hardcoded game server IP ranges** inside the installer or portable build:
+* On first launch, LightWatch downloads the live Overwatch datacenter database directly from **LWS** (`/api/db/servers.json`, with GitHub raw fallback) and caches it locally on your PC.
+* When a new server database is pushed to LWS, a **`Server DB Update`** pill appears in the title bar so you can update manually anytime—or let LightWatch **automatically sync the moment `Overwatch.exe` closes** (with an animated status overlay letting you know when it's safe to launch the game again).
+* Clicking **Shut Down** at the bottom of the sidebar flushes all WFP filters and closes LightWatch completely (including the Windows System Tray).
 
 ### 2. Desktop App Updates (In-App Update Notifier)
 * On launch, LightWatch performs a read-only check against GitHub Releases (zero telemetry). When a newer version is available, a gold **`Update vX.Y.Z`** pill appears in the top title bar.

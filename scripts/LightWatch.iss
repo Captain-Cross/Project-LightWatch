@@ -4,17 +4,17 @@
 ;          checkboxes, lightwatch:// URI registration, and graceful tray upgrade handling.
 
 #define MyAppName "Project LightWatch"
-#define MyAppVersion "0.2.5-beta-2"
+#define MyAppVersion "0.2.6-beta-1"
 #define MyAppPublisher "Captain-Cross (GPL-3.0)"
 #define MyAppURL "https://github.com/Captain-Cross/Project-LightWatch"
 #define MyAppExeName "LightWatch.exe"
-#define SourceDir "..\publish\LightWatch-Portable-v0.2.5-beta-2-win-x64"
+#define SourceDir "..\publish\LightWatch-Portable-v0.2.6-beta-1-win-x64"
 
 [Setup]
 AppId={{9F2D8C4E-3A17-4B9E-8C21-7D5E4A10F301}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-VersionInfoVersion=0.2.5.0
+VersionInfoVersion=0.2.6.0
 AppVerName={#MyAppName} v{#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
@@ -25,7 +25,7 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
 OutputDir=..\publish
-OutputBaseFilename=LightWatch-Setup-v0.2.5-beta-2-win-x64
+OutputBaseFilename=LightWatch-Setup-v0.2.6-beta-1-win-x64
 SetupIconFile=..\src\LightWatch.App\Assets\LightWatch.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ArchitecturesAllowed=x64compatible

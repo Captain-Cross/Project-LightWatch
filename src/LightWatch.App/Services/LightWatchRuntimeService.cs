@@ -122,6 +122,11 @@ public sealed class LightWatchRuntimeService : IDisposable
     public event Action? PendingDownvotesChanged;
     public event Action? PartyRosterChanged;
     public event Action? DatabaseUpdated;
+    public event Action<bool, string>? DatabaseSyncStatusChanged;
+    public event Action<bool, string>? DatabaseUpdateAvailableChanged;
+    public bool IsDatabaseSyncing { get; private set; }
+    public bool IsDatabaseUpdateAvailable { get; private set; }
+    public string? AvailableDatabaseVersion { get; private set; }
     public event Action<bool>? AdvancedLogModeChanged;
 
     public LightWatchRuntimeService()
@@ -500,7 +505,7 @@ public sealed class LightWatchRuntimeService : IDisposable
             ApplyRestoredLastSessionRules(rememberChoice: true);
         }
 
-        _ = Task.Run(() => SyncDatabaseInternalAsync(forceSync: false, _shutdownCts.Token));
+        _ = Task.Run(() => SyncDatabaseAsync(_shutdownCts.Token, reason: Database.Datacenters.Count == 0 ? "Downloading latest Overwatch Server Database from LWS..." : "Checking LWS Server Database..."));
         _backgroundLoopTask = Task.Run(() => BackgroundMonitorLoopAsync(_shutdownCts.Token));
     }
 
@@ -1236,33 +1241,55 @@ public sealed class LightWatchRuntimeService : IDisposable
     // -------------------------------------------------------------------------
     // Locked Database + Official Cloud Feed + LWS Community Reliability Sync
     // -------------------------------------------------------------------------
-    public async Task<DatabaseSyncResult> SyncDatabaseAsync(CancellationToken ct = default)
+    public async Task<DatabaseSyncResult> SyncDatabaseAsync(CancellationToken ct = default, string? reason = null)
     {
-        CloudFeedSyncResult cloudRes = await CloudSync.SyncOfficialFeedsAsync(
-            Database, CloudCachePath, forceRefresh: true, ct).ConfigureAwait(false);
-        LastCloudSync = cloudRes;
-        Logs.Log("Cloud", cloudRes.Summary);
-
-        DatabaseSyncResult dbRes = await SyncDatabaseInternalAsync(forceSync: true, ct).ConfigureAwait(false);
-
-        var relStats = await LiveRelay.FetchServerReliabilityAsync(ct).ConfigureAwait(false);
-        if (relStats.Count > 0)
+        if (IsDatabaseSyncing)
         {
-            int relMerged = ServerDatabaseService.MergeCommunityReliability(Database, relStats);
-            Logs.Log("Cloud", $"Merged live LWS community reliability rankings for {relMerged} datacenter(s).");
-            DatabaseUpdated?.Invoke();
+            return new DatabaseSyncResult(false, "Database sync already in progress.", Database.DbVersion, Database.Datacenters.Count, "BUSY");
         }
 
-        Dictionary<string, ServerSelectionState> snap = GetServerStatesSnapshot();
-        if (FilterState == "ARMED" && snap.Count > 0)
-        {
-            List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, snap);
-            ArmBlockedDatacenters(effectiveBlocks, broadcastToParty: false);
-        }
+        IsDatabaseSyncing = true;
+        string bannerMsg = reason ?? "Updating Overwatch Server Database from LWS...";
+        DatabaseSyncStatusChanged?.Invoke(true, bannerMsg);
 
-        return cloudRes.Success && !dbRes.Updated
-            ? new DatabaseSyncResult(true, cloudRes.Summary, Database.DbVersion, Database.Datacenters.Count, "CLOUD_FEEDS_SYNCED")
-            : dbRes;
+        try
+        {
+            DatabaseSyncResult dbRes = await SyncDatabaseInternalAsync(forceSync: true, ct).ConfigureAwait(false);
+            if (dbRes.Updated) DatabaseUpdated?.Invoke();
+
+            CloudFeedSyncResult cloudRes = await CloudSync.SyncOfficialFeedsAsync(
+                Database, CloudCachePath, forceRefresh: true, ct).ConfigureAwait(false);
+            LastCloudSync = cloudRes;
+            Logs.Log("Cloud", cloudRes.Summary);
+
+            var relStats = await LiveRelay.FetchServerReliabilityAsync(ct).ConfigureAwait(false);
+            if (relStats.Count > 0)
+            {
+                int relMerged = ServerDatabaseService.MergeCommunityReliability(Database, relStats);
+                Logs.Log("Cloud", "Merged live LWS community reliability rankings for " + relMerged + " datacenter(s).");
+                DatabaseUpdated?.Invoke();
+            }
+
+            IsDatabaseUpdateAvailable = false;
+            AvailableDatabaseVersion = null;
+            DatabaseUpdateAvailableChanged?.Invoke(false, Database.DbVersion);
+
+            Dictionary<string, ServerSelectionState> snap = GetServerStatesSnapshot();
+            if (FilterState == "ARMED" && snap.Count > 0 && MatchMonitor.ActiveMatch == null)
+            {
+                List<string> effectiveBlocks = ServerDatabaseService.ComputeEffectiveBlockedCodes(Database, snap);
+                ArmBlockedDatacenters(effectiveBlocks, broadcastToParty: false);
+            }
+
+            return cloudRes.Success && !dbRes.Updated
+                ? new DatabaseSyncResult(true, cloudRes.Summary, Database.DbVersion, Database.Datacenters.Count, "CLOUD_FEEDS_SYNCED")
+                : dbRes;
+        }
+        finally
+        {
+            IsDatabaseSyncing = false;
+            DatabaseSyncStatusChanged?.Invoke(false, string.Empty);
+        }
     }
 
     private async Task<DatabaseSyncResult> SyncDatabaseInternalAsync(bool forceSync, CancellationToken ct)
@@ -1635,7 +1662,7 @@ public sealed class LightWatchRuntimeService : IDisposable
         string routeType = match.IsRelayedConnection ? "RELAYED (AS57976)" : "DIRECT";
         Logs.Log("Match", $"START | {routeType} | {match.DetectedDatacenter.ToUpperInvariant()} ({match.DisplayName}) | {match.RemoteIp}:{match.RemotePort} | CIDR: {match.MatchedCidr ?? "UNMAPPED"} | Mode: {match.GameModeTag}");
 
-        if (match.IsUnmappedIp)
+        if (match.IsUnmappedIp && !match.IsRelayedConnection)
         {
             Logs.Log("Discovery", $"Unmapped/Relay IP detected ({match.RemoteIp}:{match.RemotePort}) — awaiting user tag or PTR decode.");
 
@@ -1799,7 +1826,8 @@ public sealed class LightWatchRuntimeService : IDisposable
                     _autoArmedThisLaunch = false;
 
                     int sessionGames = MatchMonitor.GetMatchHistorySnapshot().Count;
-                    Logs.Log("Runtime", $"Overwatch.exe closed — {sessionGames} match(es) recorded this session.");
+                    Logs.Log("Runtime", $"Overwatch.exe closed — {sessionGames} match(es) recorded this session. Auto-syncing LWS server database...");
+                    _ = Task.Run(() => SyncDatabaseAsync(_shutdownCts.Token, reason: "Overwatch closed — syncing latest Server Database from LWS..."), ct);
                     PlaySemanticCue(null, "ow_close");
                     RaiseNotification(new InAppNotificationRequest
                     {
@@ -1825,6 +1853,25 @@ public sealed class LightWatchRuntimeService : IDisposable
                 {
                     _lastBnetRefreshUtc = DateTime.UtcNow;
                     _ = BlizzardRelayService.ResolveBattleNetLoginIpsAsync(ct);
+                }
+
+                if (tickCount % 120 == 0 && !IsDatabaseSyncing)
+                {
+                    var (hasNewDb, remoteVer) = await _dbService.CheckRemoteDatabaseVersionAsync(Database.DbVersion, ct).ConfigureAwait(false);
+                    if (hasNewDb && !string.Equals(AvailableDatabaseVersion, remoteVer, StringComparison.OrdinalIgnoreCase))
+                    {
+                        IsDatabaseUpdateAvailable = true;
+                        AvailableDatabaseVersion = remoteVer;
+                        DatabaseUpdateAvailableChanged?.Invoke(true, remoteVer);
+                        Logs.Log("Cloud", "Server Database update available on LWS: " + remoteVer + " (current: " + Database.DbVersion + ").");
+                        RaiseNotification(new InAppNotificationRequest
+                        {
+                            Trigger = NotificationTriggerType.RecoverySuggestion,
+                            Title = "SERVER DATABASE UPDATE AVAILABLE",
+                            Subtitle = "New server IP database (" + remoteVer + ") is live on LWS. Update now or let it auto-sync when Overwatch closes.",
+                            AutoDismissMs = 5500
+                        });
+                    }
                 }
 
                 if (tickCount % 20 == 0 &&

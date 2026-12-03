@@ -716,9 +716,9 @@ public sealed partial class DashboardPage : Page
             int relPct = dc.ReliabilityScore > 0 ? dc.ReliabilityScore : (int)Math.Round(dc.ConfidenceScore * 100);
             int votes = dc.CommunityUpvotes + dc.CommunityDownvotes;
             string codeUpper = dc.Code.ToUpperInvariant();
-            string subtext = votes > 0
+            string subtext = votes >= 3
                 ? string.Format("{0}  •  {1}% reliable ({2} votes)", codeUpper, relPct, votes)
-                : string.Format("{0}  •  {1}% reliability", codeUpper, relPct);
+                : codeUpper + "  •  LWS Synced";
 
             string tooltip = string.Format(
                 "Left-Click: Force (Green ✓) → Block (Red ✕) → No Filter • Right-Click: Clear\nLWS Community Reliability: {0}% ({1} upvotes, {2} downvotes, {3} leaks)",

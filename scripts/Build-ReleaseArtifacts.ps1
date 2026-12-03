@@ -3,7 +3,7 @@
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = '0.2.5-beta-2'
+$version = '0.2.6-beta-1'
 
 Stop-Process -Name LightWatch -Force -ErrorAction SilentlyContinue
 

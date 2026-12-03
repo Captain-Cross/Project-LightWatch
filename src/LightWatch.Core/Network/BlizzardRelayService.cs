@@ -39,6 +39,13 @@ public static partial class BlizzardRelayService
     // Equinix facility code (embedded in *.as57976.net PTR hostnames) -> (City, OW Code)
     private static readonly Dictionary<string, (string City, string DcCode)> EquinixFacilityMap = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["eqml2"] = ("Milan, Italy", "ams1"),
+        ["eqpa4"] = ("Paris, France", "cdg1"),
+        ["eqfr5"] = ("Frankfurt, Germany", "gew2"),
+        ["eqam1"] = ("Amsterdam, Netherlands", "ams1"),
+        ["eqsg1"] = ("Singapore", "gsg1"),
+        ["eqty2"] = ("Tokyo, Japan", "gtk1"),
+        ["eqsy3"] = ("Sydney, Australia", "syd2"),
         ["eqam"] = ("Amsterdam Relay", "ams1"),
         ["eqfr"] = ("Frankfurt Relay", "gew2"),
         ["eqpa"] = ("Paris Relay", "cdg1"),

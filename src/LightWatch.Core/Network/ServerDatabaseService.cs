@@ -21,6 +21,30 @@ public sealed record DatabaseSyncResult(
 
 public sealed class ServerDatabaseService
 {
+
+    public const string LwsServersDbUrl = "https://lightwatch-relay.project-lightwatch.workers.dev/api/db/servers.json";
+    public const string LwsDbVersionUrl = "https://lightwatch-relay.project-lightwatch.workers.dev/api/db/version";
+    private static readonly HttpClient LwsVersionHttp = new() { Timeout = TimeSpan.FromSeconds(8) };
+
+    public async Task<(bool UpdateAvailable, string RemoteVersion)> CheckRemoteDatabaseVersionAsync(string currentVersion, CancellationToken ct = default)
+    {
+        try
+        {
+            using HttpResponseMessage res = await LwsVersionHttp.GetAsync(LwsDbVersionUrl, ct).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return (false, currentVersion);
+            string json = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using System.Text.Json.JsonDocument doc = System.Text.Json.JsonDocument.Parse(json);
+            string remoteVer = doc.RootElement.TryGetProperty("db_version", out var v) ? (v.GetString() ?? string.Empty) : string.Empty;
+            if (string.IsNullOrWhiteSpace(remoteVer)) return (false, currentVersion);
+            bool isDifferent = !string.Equals(remoteVer.Trim(), (currentVersion ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
+            return (isDifferent, remoteVer.Trim());
+        }
+        catch
+        {
+            return (false, currentVersion);
+        }
+    }
+
     public const string LockedRemoteDbUrl = "https://raw.githubusercontent.com/Captain-Cross/Project-LightWatch/main/data/servers.json";
     public const string LockedRemoteDbSigUrl = "https://raw.githubusercontent.com/Captain-Cross/Project-LightWatch/main/data/servers.json.sig";
     public const int AutoSyncIntervalHours = 3;
@@ -42,7 +66,7 @@ public sealed class ServerDatabaseService
     {
         if (!File.Exists(localDbPath))
         {
-            throw new FileNotFoundException($"Seed database not found at '{localDbPath}'.", localDbPath);
+            return new ServerDatabase { DbVersion = "uninitialized", Datacenters = new List<DatacenterEntry>() };
         }
 
         string json = File.ReadAllText(localDbPath, Encoding.UTF8);
@@ -167,7 +191,15 @@ public sealed class ServerDatabaseService
 
         try
         {
-            byte[] rawBytes = await SharedHttp.GetByteArrayAsync(LockedRemoteDbUrl, ct).ConfigureAwait(false);
+            byte[] rawBytes;
+            try
+            {
+                rawBytes = await SharedHttp.GetByteArrayAsync(LwsServersDbUrl, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                rawBytes = await SharedHttp.GetByteArrayAsync(LockedRemoteDbUrl, ct).ConfigureAwait(false);
+            }
             string rawJson = Encoding.UTF8.GetString(rawBytes);
 
             ServerDatabase? parsed = JsonSerializer.Deserialize<ServerDatabase>(rawJson, JsonOpts);

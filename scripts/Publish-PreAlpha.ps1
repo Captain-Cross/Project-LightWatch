@@ -6,7 +6,7 @@
 
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path -Parent $PSScriptRoot
-$version = '0.2.5-beta-2'
+$version = '0.2.6-beta-1'
 $pkgDir  = Join-Path $root "publish\LightWatch-Portable-v$version-win-x64"
 $appDir  = Join-Path $pkgDir 'app'
 $zipPath = Join-Path $root "publish\LightWatch-Portable-v$version-win-x64.zip"
@@ -59,7 +59,19 @@ foreach ($req in @('LightWatch.exe', 'data\servers.json', 'Assets\LightWatch.ico
     }
 }
 
-Write-Host "[4/5] Building clean root LightWatch.exe launcher..." -ForegroundColor Cyan
+Write-Host "Pruning bundled servers.json (LWS-first) & debug dump DLLs...
+
+# Strip bundled servers.json (LWS-first zero-hardcoded IP database) & unused crash-dump/debugger runtime files
+Remove-Item -LiteralPath (Join-Path $appDir 'data\servers.json') -Force -ErrorAction SilentlyContinue
+@(
+    'createdump.exe',
+    'Microsoft.DiaSymReader.Native.amd64.dll',
+    'mscordaccore.dll',
+    'mscordbi.dll'
+) | ForEach-Object { Remove-Item -LiteralPath (Join-Path $appDir $_) -Force -ErrorAction SilentlyContinue }
+Get-ChildItem -LiteralPath $appDir -Filter 'mscordaccore_*.dll' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
+Write-Host '[4/5] Building clean root LightWatch.exe launcher...'" -ForegroundColor Cyan
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { throw "Built-in .NET Framework csc.exe not found at $csc" }
 

@@ -131,7 +131,7 @@ export default {
         service: "Project LightWatch Sync Server (LWS), Server Intel Hub & Discord Bot (LWDB)",
         status: "online",
         storage: "ephemeral squad rooms + zero-PII aggregate server reliability only",
-        version: "0.2.5-beta-2",
+        version: "0.2.6-beta-1",
       });
     }
 
@@ -141,7 +141,7 @@ export default {
         status: 200,
         headers: {
           "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store",
+          "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
           "Referrer-Policy": "no-referrer",
         },
       });

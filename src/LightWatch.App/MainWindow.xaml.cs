@@ -83,6 +83,9 @@ public sealed partial class MainWindow : Window
         App.Runtime.PartyRosterChanged += OnPartyRosterChanged;
         App.Runtime.RelayConnectionStateChanged += _ => DispatcherQueue.TryEnqueue(() => PartyDock.RefreshFromRuntime());
         App.Runtime.AdvancedLogModeChanged += OnAdvancedLogModeChanged;
+        App.Runtime.DatabaseSyncStatusChanged += OnDatabaseSyncStatusChanged;
+        App.Runtime.DatabaseUpdateAvailableChanged += OnDatabaseUpdateAvailableChanged;
+        if (App.Runtime.IsDatabaseSyncing) OnDatabaseSyncStatusChanged(true, "Downloading latest Overwatch Server Database from LWS...");
 
         Closed += (_, _) => _trayService.Dispose();
 
@@ -303,6 +306,12 @@ public sealed partial class MainWindow : Window
     {
         if (args.InvokedItemContainer?.Tag is not string tag) return;
 
+        if (tag == "Shutdown")
+        {
+            ExitApplication();
+            return;
+        }
+
         if (tag == "Servers" && ContentFrame.CurrentSourcePageType == typeof(DashboardPage))
         {
             ServersMapViewToggleRequested?.Invoke();
@@ -460,5 +469,42 @@ public sealed partial class MainWindow : Window
             });
         }
         catch { }
+    }
+
+    private void OnDatabaseSyncStatusChanged(bool isSyncing, string message)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            DbSyncOverlay.Visibility = isSyncing ? Visibility.Visible : Visibility.Collapsed;
+            DbSyncSpinner.IsActive = isSyncing;
+            if (!string.IsNullOrWhiteSpace(message))
+            {
+                DbSyncOverlayMessage.Text = message;
+            }
+        });
+    }
+
+    private void OnDatabaseUpdateAvailableChanged(bool available, string remoteVersion)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            DbUpdateAvailableText.Text = string.IsNullOrWhiteSpace(remoteVersion)
+                ? "Server DB Update"
+                : "Server DB Update (" + remoteVersion + ")";
+            DbUpdateAvailableButton.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        });
+    }
+
+    private async void OnManualDbUpdateClick(object sender, RoutedEventArgs e)
+    {
+        DbUpdateAvailableButton.IsEnabled = false;
+        try
+        {
+            await App.Runtime.SyncDatabaseAsync(reason: "Downloading latest Overwatch Server Database from LWS...");
+        }
+        finally
+        {
+            DbUpdateAvailableButton.IsEnabled = true;
+        }
     }
 }

@@ -16,9 +16,9 @@ jobs:
   sync-intel:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -26,7 +26,7 @@ jobs:
         run: node scripts/sync-db-from-intel.mjs
 
       - name: Open reviewable PR if data/servers.json changed
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           commit-message: "data: sync verified LWS server reliability & spillover /24 ranges"
           title: "Automated Server DB Sync (LWS Community Intel)"

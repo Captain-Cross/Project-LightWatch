@@ -2,8 +2,8 @@
   "_file": "Project-LightWatch/data/servers.json",
   "_description": "Seed Overwatch datacenter database categorized by Datacenter Code -> Provider/ASN -> CIDR ranges, plus stable TCP probe anchors and crowdsourced reliability rankings.",
   "schema_version": "1.0.0",
-  "db_version": "2026.12.01-beta2",
-  "generated_utc": "2026-12-01T16:27:06Z",
+  "db_version": "2026.12.05-intel",
+  "generated_utc": "2026-12-05T05:27:35Z",
   "signature_algorithm": "Ed25519",
   "datacenters": [
     {
@@ -36,11 +36,15 @@
         "137.221.112.0/24"
       ],
       "cidrs_v6": [],
-      "confidence_score": 0.9,
+      "confidence_score": 0.98,
       "notes": "Primary Southeast Asia cluster on GCP asia-southeast1.",
       "country_code": "sg",
       "map_x": 0.788,
-      "map_y": 0.576
+      "map_y": 0.576,
+      "reliability_score": 98,
+      "community_upvotes": 30,
+      "community_downvotes": 0,
+      "community_leaks": 0
     },
     {
       "code": "gtk1",
